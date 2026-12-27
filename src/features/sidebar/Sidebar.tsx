@@ -285,10 +285,6 @@ export function Sidebar({
       })),
     [categories, tree],
   );
-  const uncategorizedTree = useMemo(
-    () => tree.filter((node) => !node.page.category || !categories.some((category) => category.key === node.page.category)),
-    [categories, tree],
-  );
   const pageOrder = useMemo(() => {
     const ids: string[] = [];
     const visit = (nodes: PageTreeNode[]) => {
@@ -298,9 +294,8 @@ export function Sidebar({
       }
     };
     for (const group of categoryTrees) visit(group.nodes);
-    visit(uncategorizedTree);
     return ids;
-  }, [categoryTrees, uncategorizedTree]);
+  }, [categoryTrees]);
   // Handover notices created after the last time this browser opened the
   // board — cleared the instant "📋 인수인계" is clicked below, not on every
   // poll tick, so the badge doesn't flicker off before the user actually
@@ -347,14 +342,6 @@ export function Sidebar({
     const validIds = new Set(pages.filter((page) => !page.isDeleted).map((page) => page.id));
     setSelectedPageIds((current) => new Set([...current].filter((id) => validIds.has(id))));
   }, [pages]);
-
-  useEffect(() => {
-    setExpandedCategories((current) => {
-      const next = new Set(current);
-      categories.forEach((category) => next.add(category.key));
-      return next;
-    });
-  }, [categories]);
 
   const openOrSelectPage = useCallback(
     (event: React.MouseEvent, pageId: string) => {
@@ -664,6 +651,7 @@ export function Sidebar({
               onClick={() =>
                 setExpandedCategories((current) => {
                   const next = new Set(current);
+              aria-expanded={expandedCategories.has(category.key)}
                   if (next.has(category.key)) next.delete(category.key);
                   else next.add(category.key);
                   return next;
@@ -708,37 +696,6 @@ export function Sidebar({
                 />
               ))}
           </div>
-        ))}
-        {uncategorizedTree.map((node) => (
-          <PageTreeRow
-            key={node.page.id}
-            node={node}
-            depth={0}
-            activeId={activePageId}
-            selectedIds={selectedPageIds}
-            onOpen={openOrSelectPage}
-            onExtendSelection={extendPageSelection}
-            canReorder={canReorder}
-            draggedPageId={draggedPageId}
-            dropTarget={dropTarget}
-            onDragStart={handleDragStart}
-            onDragOver={handleDragOver}
-            onDrop={handleDrop}
-            onDragEnd={() => {
-              setDraggedPageId(null);
-              setDropTarget(null);
-            }}
-            viewersByPage={viewersByPage}
-            onContextMenu={(event, page) => {
-              event.preventDefault();
-              setMoving(false);
-              setContextMenu({ page, x: event.clientX, y: event.clientY });
-            }}
-            editingPageId={editingPageId}
-            onStartRename={(page) => setEditingPageId(page.id)}
-            onCommitRename={commitRename}
-            onCancelRename={() => setEditingPageId(null)}
-          />
         ))}
       </div>
 
