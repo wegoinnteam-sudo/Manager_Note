@@ -122,13 +122,12 @@ export function Block({
 }) {
   const localRef = useRef<HTMLTextAreaElement | null>(null);
   const [, bumpRender] = useState(0);
-  const editableText = "text" in block ? block.text : "";
   useEffect(() => {
     bumpRender((v) => v + 1);
   }, [active]);
   useEffect(() => {
     fitTextareaToContent(localRef.current);
-  }, [active, editableText]);
+  });
   const domId = `block-${block.id}`;
   // Click-to-edit on a read-mode block. A click that ends a text drag must
   // leave the highlighted text alone so it can be copied, not swap in the
@@ -645,6 +644,7 @@ export function Block({
                 localRef.current = el;
                 registerRef(el);
               }}
+              aria-label="본문" spellCheck={false}
               className={cls}
               rows={1}
               value={block.text}

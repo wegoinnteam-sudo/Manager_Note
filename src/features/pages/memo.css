@@ -1,0 +1,83 @@
+@font-face {
+  font-family: "Memo Mix";
+  font-weight: 400;
+  src: local("Segoe UI");
+  unicode-range: U+21-7E, U+2010-2027, U+2190-2193;
+}
+@font-face {
+  font-family: "Memo Mix";
+  font-weight: 600;
+  src: local("Segoe UI Semibold");
+  unicode-range: U+21-7E, U+2010-2027, U+2190-2193;
+}
+@font-face {
+  font-family: "Memo Mix";
+  font-weight: 700;
+  src: local("Segoe UI Bold");
+  unicode-range: U+21-7E, U+2010-2027, U+2190-2193;
+}
+
+[data-theme="dark"] .page-shell {
+  --color-bg: #191919;
+  --color-text: #f0efed;
+  background: var(--color-bg);
+}
+@media (min-width: 769px) {
+  .page-shell > .page-view:not(.page-view--with-table) {
+    --page-default-max-width: 860px;
+    --page-default-left: 32px;
+    --page-default-right: 32px;
+  }
+}
+.page-view .memo-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 0;
+  margin-bottom: 24px;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+.memo-bar [role="status"] { margin-right: auto; }
+.memo-bar :is(select, button) {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.memo-bar :is(select, button):hover { background: var(--color-accent-bg); }
+.memo-bar button:disabled { opacity: .4; cursor: default; }
+.page-view :is(.page-view__title,.block-input,.block-row__marker) {
+  --user-font-family: var(--memo-font), "Noto Sans KR", "Malgun Gothic", sans-serif;
+  font-family: var(--user-font-family);
+  font-size: var(--memo-size);
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.page-view .page-view__title {
+  font-size: calc(var(--memo-size) * 2.6);
+  line-height: 1.25;
+  letter-spacing: -.01em;
+  margin-bottom: .55em;
+  resize: none;
+  field-sizing: content;
+}
+.page-view .editor { min-height: 50vh; }
+.page-view .editor .block-input--h1 { font-size: calc(var(--memo-size) * 1.9); }
+.page-view .editor .block-input--h2 { font-size: calc(var(--memo-size) * 1.4); }
+.page-view .editor .block-input--h3 { font-size: calc(var(--memo-size) * 1.15); }
+.page-view .editor :is(.block-input--h1,.block-input--h2,.block-input--h3) {
+  font-weight: max(600, var(--user-font-weight, 400)) !important;
+  line-height: 1.3;
+}
+.page-view .block-row:has(.block-row__marker) { margin-block: calc(var(--memo-size) * .38); }

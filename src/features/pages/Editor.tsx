@@ -1,3 +1,4 @@
+import { withDate } from "./memo";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { clearTableCells, coversTable, overlaps, selectionRect, tableCellRange, type TableCellRange } from "./marqueeSelection";
 import type { AttachmentDTO, PageBlock, PageCategoryDTO, PageContent, PageSummaryDTO, TeamMemberDTO } from "@shared/types";
@@ -282,6 +283,7 @@ function filterMentions(query: string, members: TeamMemberDTO[]): MentionEntry[]
 }
 
 export interface EditorHandle {
+  appendDate: (onlyIfEmpty?: boolean) => void;
   focusFirstBlock: () => void;
 }
 
@@ -400,6 +402,18 @@ export const Editor = forwardRef<EditorHandle, {
   );
 
   useImperativeHandle(ref, () => ({
+    appendDate: (onlyIfEmpty = false) => {
+      if (!editable) return;
+      const blocks = contentRef.current.blocks;
+      const next = withDate(blocks, onlyIfEmpty);
+      if (next === blocks) return;
+      const bullet = next[next.length - 1];
+      setBlocks(next);
+      if (!onlyIfEmpty) {
+        pendingFocusIdRef.current = bullet.id;
+        setActiveId(bullet.id);
+      }
+    },
     focusFirstBlock: () => {
       const first = contentRef.current.blocks.find((block) => "text" in block);
       if (!first) {

@@ -1,3 +1,5 @@
+import { fonts, readMemoStyle, memoKey, downloadMemo } from "./memo";
+import "./memo.css";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { AttachmentDTO, PageCategoryDTO, PageDetailDTO, PageSummaryDTO, TeamMemberDTO } from "@shared/types";
 import { api, ApiClientError } from "@/lib/api";
@@ -88,7 +90,11 @@ export function PageView({
   const [referenceCollapsed, setReferenceCollapsed] = useState(
     () => localStorage.getItem(REFERENCE_COLLAPSED_KEY) === "1",
   );
-  const titleRef = useRef<HTMLInputElement>(null);
+  const [memo, setMemo] = useState(readMemoStyle);
+  useEffect(() => {
+    try { localStorage.setItem(memoKey, JSON.stringify(memo)); } catch { /* Session only. */ }
+  }, [memo]);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
   const editorRef = useRef<EditorHandle>(null);
   const referencePanelRef = useRef<HTMLElement>(null);
   const loadedPageId = useRef<string | null>(null);
@@ -127,6 +133,7 @@ export function PageView({
   useEffect(() => {
     if (page && autoFocusTitle && loadedPageId.current !== page.id) {
       loadedPageId.current = page.id;
+      editorRef.current?.appendDate(true);
       titleRef.current?.focus();
       titleRef.current?.select();
       onConsumedAutoFocus();
@@ -314,7 +321,7 @@ export function PageView({
       {margins.dialog}
       <div
         ref={margins.contentRef}
-        style={margins.style}
+        style={{ ...margins.style, "--memo-size": memo.size + "px", "--memo-font": '"' + memo.font + '"' } as React.CSSProperties}
         className={`page-view${page.contentJson.blocks.some((block) => block.type === "table" && tableNeedsWidePage(block)) ? " page-view--with-table" : ""}`}
       >
         {!autoSave && canEdit && (
@@ -326,11 +333,17 @@ export function PageView({
           </div>
         )}
 
-        {autoSave && canEdit && (saveState === "saving" || saveState === "saved") && (
-          <div className={`page-save-status page-save-status--${saveState}`} role="status" aria-live="polite">
-            {saveState === "saving" ? "저장 중…" : "저장됨"}
-          </div>
-        )}
+        <div className="memo-bar">
+          <span role="status">{saveState === "saving" ? "저장 중…" : saveState === "saved" ? "저장됨" : ""}</span>
+          <select aria-label="글꼴" value={memo.font} onChange={e => setMemo({ ...memo, font: e.target.value })}>
+            {fonts.map(font => <option key={font} value={font}>{font === "Memo Mix" ? "기본 혼합체" : font === "Malgun Gothic" ? "맑은 고딕" : font}</option>)}
+          </select>
+          <button aria-label="글자 작게" disabled={memo.size <= 14} onClick={() => setMemo({ ...memo, size: Math.max(14, memo.size - 2) })}>가−</button>
+          <span>{memo.size}px</span>
+          <button aria-label="글자 크게" disabled={memo.size >= 36} onClick={() => setMemo({ ...memo, size: Math.min(36, memo.size + 2) })}>가+</button>
+          {canEdit && <button onClick={() => editorRef.current?.appendDate()}>오늘 날짜</button>}
+          <button onClick={() => downloadMemo(page.title, page.contentJson.blocks)}>파일로 저장</button>
+        </div>
 
         {saveState === "conflict" && (
           <div className="page-notice page-notice--warn" role="alert">
@@ -341,13 +354,14 @@ export function PageView({
           </div>
         )}
 
-        <input
+        <textarea rows={1}
+          aria-label="제목" spellCheck={false}
           ref={titleRef}
           className="page-view__title"
           value={page.title}
           disabled={!canEdit}
           onChange={(e) => {
-            const title = e.target.value;
+            const title = e.target.value.replace(/\r?\n/g, " ");
             pendingEditsRef.current.title = title;
             setPage((current) => current && { ...current, title });
             debouncedSaveTitle();
