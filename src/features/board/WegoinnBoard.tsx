@@ -10,7 +10,7 @@ import { api } from "@/lib/api";
 import { memberName } from "@/hooks/useTeamMembers";
 import type { useActivityFeed } from "@/hooks/useActivityFeed";
 import { CategoryMenu, type CategoryMenuState } from "@/components/CategoryMenu";
-import { SHORTCUT_TARGETS } from "@/lib/categoryShortcuts";
+import { SHORTCUT_TARGETS, mergeCategoryEntries, orderKeyBefore } from "@/lib/categoryShortcuts";
 import { EditCountBadge, EditDot } from "@/components/EditCountBadge";
 import { UNCATEGORIZED_KEY, resolvePageCategory, type PendingEdits } from "@/lib/activityCategories";
 import { STATUS_LABELS } from "@/features/status/Status";
@@ -217,7 +217,10 @@ export function WegoinnBoard({
       color: UNCATEGORIZED_COLOR,
       items: filtered.filter((p) => !p.category).sort((a, b) => a.orderKey - b.orderKey),
     });
-    return cols;
+    return cols.map((col) => ({
+      ...col,
+      entries: mergeCategoryEntries(categories.find((category) => category.key === col.key), col.items, (page) => page),
+    }));
   }, [categories, filtered]);
 
   const sortedList = useMemo(() => {
@@ -286,18 +289,74 @@ export function WegoinnBoard({
     onOpenPage(page.id);
   };
 
-  const moveCard = async (page: PageSummaryDTO, category: PageCategory | null, beforeId: string | null) => {
-    if (page.category === category && beforeId === page.id) return;
-    const column = columns.find((c) => c.key === category);
-    const siblings = (column?.items ?? []).filter((p) => p.id !== page.id);
-    const idx = beforeId ? siblings.findIndex((p) => p.id === beforeId) : siblings.length;
-    const prev = siblings[idx - 1];
-    const next = siblings[idx];
-    const orderKey = prev && next ? (prev.orderKey + next.orderKey) / 2 : prev ? prev.orderKey + 1 : next ? next.orderKey - 1 : 0;
+  // `entryId` is a page id or a shortcut's entry id; both share one ordering.
+  const moveEntry = async (entryId: string, target: PageCategory | null, beforeId: string | null) => {
+    const source = columns.find((column) => column.entries.some((entry) => entry.id === entryId));
+    const entry = source?.entries.find((candidate) => candidate.id === entryId);
+    const destination = columns.find((column) => column.key === target);
+    if (!source || !entry || !destination || beforeId === entryId) return;
+    const orderKey = orderKeyBefore(destination.entries.filter((candidate) => candidate.id !== entryId), beforeId);
 
-    await api.updatePageMeta(page.id, { expectedVersion: page.version, category, orderKey });
-    await onPagesChanged();
+    if (entry.page) {
+      // Only send the category when it changes: a plain reorder must not
+      // notify teammates as an edit.
+      await api.updatePageMeta(entry.page.id, {
+        expectedVersion: entry.page.version,
+        orderKey,
+        ...(source.key !== target ? { category: target } : {}),
+      });
+      await onPagesChanged();
+      return;
+    }
+
+    const { shortcut } = entry;
+    const from = categories.find((category) => category.key === source.key);
+    const to = categories.find((category) => category.key === target);
+    if (!from || !to) return; // "카테고리 없음" can't hold shortcuts.
+    try {
+      await api.setPageCategoryShortcuts(to.key, [...new Set([...to.shortcuts, shortcut])], { ...to.shortcutOrder, [shortcut]: orderKey });
+      if (from.key !== to.key) {
+        await api.setPageCategoryShortcuts(from.key, from.shortcuts.filter((item) => item !== shortcut), from.shortcutOrder);
+      }
+    } catch {
+      window.alert("순서를 저장하지 못했습니다. 다시 시도해 주세요.");
+    }
+    await onCategoriesChanged();
   };
+
+  const endCardDrag = () => {
+    setDraggedId(null);
+    setDropBeforeId(null);
+  };
+
+  /** Drag handlers shared by page cards and shortcuts; `nextId` is the entry below. */
+  const cardDragProps = (id: string, nextId: string | null) => ({
+    draggable: canEdit,
+    onDragStart: (event: DragEvent) => {
+      // Older Firefox versions only start a drag that carries data.
+      event.dataTransfer?.setData("text/plain", id);
+      setDraggedId(id);
+    },
+    onDragOver: (event: DragEvent) => {
+      if (!draggedId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = event.currentTarget.getBoundingClientRect();
+      const lowerHalf = event.clientY > rect.top + rect.height / 2;
+      setDropBeforeId(draggedId !== id && lowerHalf ? nextId : id);
+    },
+    onDragEnd: endCardDrag,
+  });
+
+  const cardClass = (id: string, extra = "") =>
+    [
+      "wdb-card",
+      extra,
+      id === draggedId ? "wdb-card--dragging" : "",
+      draggedId && id !== draggedId && id === dropBeforeId ? "wdb-card--drop-before" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
 
   const toggleSelect = (id: string) => {
     setSelected((current) => {
@@ -488,10 +547,8 @@ export function WegoinnBoard({
               }}
               onDrop={(event: DragEvent) => {
                 event.preventDefault();
-                const page = filtered.find((p) => p.id === draggedId);
-                if (page) moveCard(page, col.key, dropBeforeId);
-                setDraggedId(null);
-                setDropBeforeId(null);
+                if (draggedId) void moveEntry(draggedId, col.key, dropBeforeId);
+                endCardDrag();
               }}
             >
               <div
@@ -541,34 +598,32 @@ export function WegoinnBoard({
                   </button>
                 )}
               </div>
-              {categories.find((category) => category.key === col.key)?.shortcuts.map((shortcut) => (
-                <button
-                  key={shortcut}
-                  type="button"
-                  className="wdb-card wdb-card--shortcut"
-                  onClick={() => onNavigate(SHORTCUT_TARGETS[shortcut].path)}
-                >
-                  <span>{SHORTCUT_TARGETS[shortcut].icon} {SHORTCUT_TARGETS[shortcut].label}</span>
-                  <span aria-hidden="true">↗</span>
-                </button>
-              ))}
-              {col.items.map((page) => (
+              {col.entries.map(({ id, page, shortcut }, index) => {
+                const dragProps = cardDragProps(id, col.entries[index + 1]?.id ?? null);
+                if (shortcut) {
+                  return (
+                    // Not a <button>: Firefox can't drag those.
+                    <div
+                      key={id}
+                      role="button"
+                      tabIndex={0}
+                      className={cardClass(id, "wdb-card--shortcut")}
+                      {...dragProps}
+                      onClick={() => onNavigate(SHORTCUT_TARGETS[shortcut].path)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") onNavigate(SHORTCUT_TARGETS[shortcut].path);
+                      }}
+                    >
+                      <span>{SHORTCUT_TARGETS[shortcut].icon} {SHORTCUT_TARGETS[shortcut].label}</span>
+                      <span aria-hidden="true">↗</span>
+                    </div>
+                  );
+                }
+                return (
                 <div
                   key={page.id}
-                  className={page.id === draggedId ? "wdb-card wdb-card--dragging" : "wdb-card"}
-                  draggable={canEdit}
-                  onDragStart={() => setDraggedId(page.id)}
-                  onDragOver={(event: DragEvent) => {
-                    if (draggedId && draggedId !== page.id) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setDropBeforeId(page.id);
-                    }
-                  }}
-                  onDragEnd={() => {
-                    setDraggedId(null);
-                    setDropBeforeId(null);
-                  }}
+                  className={cardClass(id)}
+                  {...dragProps}
                   onClick={() => onPeekPage(page.id)}
                 >
                   <div className="wdb-card__title">
@@ -587,7 +642,8 @@ export function WegoinnBoard({
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
               {canEdit && (
                 <button type="button" className="wdb-board__add" onClick={() => createInCategory(col.key)}>
                   + 신규 item

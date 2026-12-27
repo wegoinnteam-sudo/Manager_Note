@@ -552,6 +552,10 @@ code {
   background: var(--color-surface-hover);
 }
 
+.page-tree__category-row--editing {
+  cursor: default;
+}
+
 .page-tree__shortcut {
   display: block;
   width: 100%;
@@ -4742,12 +4746,13 @@ button.breadcrumb-block__item:hover {
 .wdb-card--shortcut {
   display: flex;
   justify-content: space-between;
-  width: 100%;
   color: var(--color-accent);
-  font: inherit;
   font-size: 13px;
   font-weight: 600;
-  text-align: left;
+}
+
+.wdb-card--drop-before {
+  box-shadow: 0 -3px 0 var(--color-accent);
 }
 
 .wdb-card--dragging {

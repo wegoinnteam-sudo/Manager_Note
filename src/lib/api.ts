@@ -119,8 +119,13 @@ export const api = {
   createPageCategory: (label: string, color: string) =>
     request<PageCategoryDTO>("/api/page-categories", { method: "POST", body: JSON.stringify({ label, color }) }),
   deletePageCategory: (key: string) => request<{ ok: true }>(`/api/page-categories/${encodeURIComponent(key)}`, { method: "DELETE" }),
-  setPageCategoryShortcuts: (key: string, shortcuts: CategoryShortcut[]) =>
-    request<{ ok: true }>(`/api/page-categories/${encodeURIComponent(key)}/shortcuts`, { method: "PUT", body: JSON.stringify({ shortcuts }) }),
+  renamePageCategory: (key: string, label: string) =>
+    request<{ ok: true }>(`/api/page-categories/${encodeURIComponent(key)}`, { method: "PATCH", body: JSON.stringify({ label }) }),
+  setPageCategoryShortcuts: (key: string, shortcuts: CategoryShortcut[], order: PageCategoryDTO["shortcutOrder"]) =>
+    request<{ ok: true }>(`/api/page-categories/${encodeURIComponent(key)}/shortcuts`, {
+      method: "PUT",
+      body: JSON.stringify({ shortcuts, order }),
+    }),
   reorderPageCategories: (keys: string[]) =>
     request<{ ok: true }>("/api/page-categories/reorder", { method: "PATCH", body: JSON.stringify({ keys }) }),
   createPage: (input: {

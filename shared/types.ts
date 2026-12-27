@@ -17,6 +17,9 @@ export interface PageCategoryDTO {
   color: string;
   orderKey: number;
   shortcuts: CategoryShortcut[];
+  // Position of shortcuts that were dragged, on the same scale as the
+  // orderKey of the category's pages so the two can be interleaved.
+  shortcutOrder: Partial<Record<CategoryShortcut, number>>;
 }
 
 // Other screens that can be pinned to a category as a one-click shortcut.

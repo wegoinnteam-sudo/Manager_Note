@@ -17,12 +17,15 @@ export function CategoryMenu({
   canEdit,
   onNavigate,
   onCategoriesChanged,
+  onRename,
   onClose,
 }: {
   menu: CategoryMenuState;
   canEdit: boolean;
   onNavigate: (path: string) => void;
   onCategoriesChanged: () => Promise<void> | void;
+  /** Offered only where the name can be edited in place (the sidebar). */
+  onRename?: (category: PageCategoryDTO) => void;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -47,7 +50,7 @@ export function CategoryMenu({
       ? category.shortcuts.filter((item) => item !== shortcut)
       : [...category.shortcuts, shortcut];
     try {
-      await api.setPageCategoryShortcuts(category.key, next);
+      await api.setPageCategoryShortcuts(category.key, next, category.shortcutOrder);
       await onCategoriesChanged();
     } catch {
       window.alert("바로가기를 저장하지 못했습니다. 다시 시도해 주세요.");
@@ -59,7 +62,7 @@ export function CategoryMenu({
       className="sidebar-context-menu"
       role="menu"
       aria-label={`${menu.label} 메뉴`}
-      style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 260)), top: Math.max(8, Math.min(menu.y, window.innerHeight - 270)) }}
+      style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 260)), top: Math.max(8, Math.min(menu.y, window.innerHeight - 310)) }}
       onClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.preventDefault()}
     >
@@ -87,6 +90,14 @@ export function CategoryMenu({
                 : `+ ${SHORTCUT_TARGETS[shortcut].label} 추가`}
             </button>
           ))}
+          {onRename && (
+            <>
+              <div className="sidebar-context-menu__separator" />
+              <button type="button" role="menuitem" onClick={() => { onClose(); onRename(category); }}>
+                ✎ 이름 바꾸기 (F2)
+              </button>
+            </>
+          )}
         </>
       )}
     </div>

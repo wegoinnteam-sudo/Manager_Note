@@ -11,8 +11,8 @@ import { WegoinnBoard } from "./WegoinnBoard";
 afterEach(() => vi.restoreAllMocks());
 
 const categories: PageCategoryDTO[] = [
-  { key: "reception", label: "Reception", color: "#2563eb", orderKey: 0, shortcuts: [] },
-  { key: "cleaning", label: "Cleaning", color: "#16a34a", orderKey: 1, shortcuts: [] },
+  { key: "reception", label: "Reception", color: "#2563eb", orderKey: 0, shortcuts: [], shortcutOrder: {} },
+  { key: "cleaning", label: "Cleaning", color: "#16a34a", orderKey: 1, shortcuts: [], shortcutOrder: {} },
 ];
 
 const page = (id: string, category: string | null, parentId: string | null = null) =>

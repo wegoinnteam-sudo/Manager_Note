@@ -22,13 +22,26 @@ async function ensureDefaults(db: Env["DB"], teamId: string) {
   );
 }
 
-function parseShortcuts(json: string): CategoryShortcut[] {
+type ShortcutOrder = PageCategoryDTO["shortcutOrder"];
+
+// Stored as [key, orderKey | null] pairs; plain keys are entries saved before
+// shortcuts could be reordered.
+function parseShortcuts(json: string): Pick<PageCategoryDTO, "shortcuts" | "shortcutOrder"> {
+  const shortcuts: CategoryShortcut[] = [];
+  const shortcutOrder: ShortcutOrder = {};
   try {
     const value: unknown = JSON.parse(json);
-    return Array.isArray(value) ? CATEGORY_SHORTCUTS.filter((shortcut) => value.includes(shortcut)) : [];
+    for (const item of Array.isArray(value) ? value : []) {
+      const [key, orderKey] = Array.isArray(item) ? item : [item, null];
+      const shortcut = CATEGORY_SHORTCUTS.find((candidate) => candidate === key);
+      if (!shortcut || shortcuts.includes(shortcut)) continue;
+      shortcuts.push(shortcut);
+      if (typeof orderKey === "number") shortcutOrder[shortcut] = orderKey;
+    }
   } catch {
-    return [];
+    /* ignore malformed data */
   }
+  return { shortcuts, shortcutOrder };
 }
 
 export async function listPageCategories(db: Env["DB"], teamId: string): Promise<PageCategoryDTO[]> {
@@ -42,7 +55,7 @@ export async function listPageCategories(db: Env["DB"], teamId: string): Promise
     label: row.label,
     color: row.color,
     orderKey: row.order_key,
-    shortcuts: parseShortcuts(row.shortcuts),
+    ...parseShortcuts(row.shortcuts),
   }));
 }
 
@@ -63,7 +76,7 @@ export async function createPageCategory(
     .prepare("INSERT INTO page_categories (key, team_id, label, color, order_key) VALUES (?1, ?2, ?3, ?4, ?5)")
     .bind(key, teamId, label, color, orderKey)
     .run();
-  return { key, label, color, orderKey, shortcuts: [] };
+  return { key, label, color, orderKey, shortcuts: [], shortcutOrder: {} };
 }
 
 /** Returns false if the category doesn't exist, so the route can 404. */
@@ -72,12 +85,32 @@ export async function setPageCategoryShortcuts(
   teamId: string,
   key: string,
   shortcuts: CategoryShortcut[],
+  order: ShortcutOrder = {},
 ): Promise<boolean> {
   const row = await db
     .prepare("UPDATE page_categories SET shortcuts = ?1 WHERE team_id = ?2 AND key = ?3 RETURNING key")
-    .bind(JSON.stringify([...new Set(shortcuts)]), teamId, key)
+    .bind(JSON.stringify([...new Set(shortcuts)].map((shortcut) => [shortcut, order[shortcut] ?? null])), teamId, key)
     .first<{ key: string }>();
   return row !== null;
+}
+
+/** Changes only the display name; pages keep pointing at the unchanged key. */
+export async function renamePageCategory(
+  db: Env["DB"],
+  teamId: string,
+  key: string,
+  label: string,
+): Promise<"ok" | "not_found" | "duplicate"> {
+  const taken = await db
+    .prepare("SELECT key FROM page_categories WHERE team_id = ?1 AND label = ?2 AND key <> ?3")
+    .bind(teamId, label, key)
+    .first<{ key: string }>();
+  if (taken) return "duplicate";
+  const row = await db
+    .prepare("UPDATE page_categories SET label = ?1 WHERE team_id = ?2 AND key = ?3 RETURNING key")
+    .bind(label, teamId, key)
+    .first<{ key: string }>();
+  return row ? "ok" : "not_found";
 }
 
 // Removing a category never deletes pages — anything filed under it just

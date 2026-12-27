@@ -4,10 +4,10 @@ import { buildPageTree, type PageTreeNode } from "@/hooks/usePages";
 import type { PresenceUser } from "@/hooks/usePresence";
 import type { ThemePreference } from "@/hooks/useTheme";
 import { CategoryMenu, type CategoryMenuState } from "@/components/CategoryMenu";
-import { SHORTCUT_TARGETS } from "@/lib/categoryShortcuts";
+import { SHORTCUT_TARGETS, mergeCategoryEntries } from "@/lib/categoryShortcuts";
 import { EditCountBadge, EditDot } from "@/components/EditCountBadge";
 import type { PendingEdits } from "@/lib/activityCategories";
-import { api } from "@/lib/api";
+import { ApiClientError, api } from "@/lib/api";
 import { defaultAuthorColor } from "@/lib/authorColors";
 import { CANCELLATION_PATH } from "@/features/cancellations/cancellationUtils";
 
@@ -285,6 +285,8 @@ export function Sidebar({
   const [contextMenu, setContextMenu] = useState<{ page: PageSummaryDTO; x: number; y: number } | null>(null);
   const [categoryMenu, setCategoryMenu] = useState<CategoryMenuState | null>(null);
   const closeCategoryMenu = useCallback(() => setCategoryMenu(null), []);
+  const [editingCategoryKey, setEditingCategoryKey] = useState<string | null>(null);
+  const hoveredCategoryRef = useRef<string | null>(null);
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const [sidePreview, setSidePreview] = useState<PageDetailDTO | null>(null);
@@ -368,6 +370,21 @@ export function Sidebar({
     const validIds = new Set(pages.filter((page) => !page.isDeleted).map((page) => page.id));
     setSelectedPageIds((current) => new Set([...current].filter((id) => validIds.has(id))));
   }, [pages]);
+
+  // F2 also works on the category under the mouse, without clicking it first
+  // (a click would fold it). Focused rows handle the key themselves.
+  useEffect(() => {
+    if (!canReorder) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "F2" || event.defaultPrevented || !hoveredCategoryRef.current) return;
+      if (document.activeElement?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return;
+      event.preventDefault();
+      setEditingCategoryKey(hoveredCategoryRef.current);
+      hoveredCategoryRef.current = null;
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [canReorder]);
 
   const openOrSelectPage = useCallback(
     (event: React.MouseEvent, pageId: string) => {
@@ -491,6 +508,18 @@ export function Sidebar({
     if (!title || title === page.title) return;
     await api.updatePageMeta(page.id, { expectedVersion: page.version, title });
     await onPagesChanged();
+  };
+
+  const commitCategoryRename = async (category: PageCategoryDTO, rawLabel: string) => {
+    setEditingCategoryKey(null);
+    const label = rawLabel.trim();
+    if (!label || label === category.label) return;
+    try {
+      await api.renamePageCategory(category.key, label);
+    } catch (error) {
+      window.alert(error instanceof ApiClientError ? error.message : "이름을 바꾸지 못했습니다. 다시 시도해 주세요.");
+    }
+    await onCategoriesChanged();
   };
 
   const renamePage = async (page: PageSummaryDTO) => {
@@ -671,10 +700,42 @@ export function Sidebar({
         )}
         {categoryTrees.map(({ category, nodes }) => (
           <div key={category.key} className="page-tree__category">
+            {editingCategoryKey === category.key ? (
+              <div className="page-tree__category-row page-tree__category-row--editing">
+                <span className="page-tree__category-dot" style={{ background: category.color }} />
+                <input
+                  className="page-tree__title-input"
+                  aria-label="카테고리 이름"
+                  autoFocus
+                  maxLength={60}
+                  defaultValue={category.label}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onKeyDown={(event) => {
+                    event.stopPropagation();
+                    // Enter/Escape first belong to the Korean IME while composing.
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === "Enter") event.currentTarget.blur();
+                    else if (event.key === "Escape") {
+                      event.currentTarget.value = category.label;
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  onBlur={(event) => void commitCategoryRename(category, event.currentTarget.value)}
+                />
+              </div>
+            ) : (
             <button
               type="button"
               className="page-tree__category-row"
               aria-expanded={expandedCategories.has(category.key)}
+              title={canReorder ? "F2: 이름 바꾸기" : undefined}
+              onMouseEnter={() => { hoveredCategoryRef.current = category.key; }}
+              onMouseLeave={() => { hoveredCategoryRef.current = null; }}
+              onKeyDown={(event) => {
+                if (event.key !== "F2" || !canReorder) return;
+                event.preventDefault();
+                setEditingCategoryKey(category.key);
+              }}
               onContextMenu={(event) => {
                 event.preventDefault();
                 setContextMenu(null);
@@ -695,19 +756,18 @@ export function Sidebar({
               <span className="page-tree__category-count">{nodes.length}</span>
               <EditCountBadge count={pendingEdits.byCategory.get(category.key) ?? 0} />
             </button>
+            )}
             {expandedCategories.has(category.key) &&
-              category.shortcuts.map((shortcut) => (
+              mergeCategoryEntries(category, nodes, (node) => node.page).map(({ id, page: node, shortcut }) => shortcut ? (
                 <button
-                  key={shortcut}
+                  key={id}
                   type="button"
                   className="page-tree__shortcut"
                   onClick={() => onNavigate(SHORTCUT_TARGETS[shortcut].path)}
                 >
                   {SHORTCUT_TARGETS[shortcut].icon} {SHORTCUT_TARGETS[shortcut].label} ↗
                 </button>
-              ))}
-            {expandedCategories.has(category.key) &&
-              nodes.map((node) => (
+              ) : (
                 <PageTreeRow
                   key={node.page.id}
                   node={node}
@@ -789,6 +849,7 @@ export function Sidebar({
           canEdit={canReorder}
           onNavigate={onNavigate}
           onCategoriesChanged={onCategoriesChanged}
+          onRename={(category) => setEditingCategoryKey(category.key)}
           onClose={closeCategoryMenu}
         />
       )}
