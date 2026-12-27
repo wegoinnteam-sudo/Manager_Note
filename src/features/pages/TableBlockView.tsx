@@ -155,6 +155,9 @@ export function TableBlockView({
   const caretModeRef = useRef<CaretMode | null>(null);
   const tableRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  // Shift+arrow range: `anchor` stays put while `head` moves. Only valid while
+  // `selection` is still the very range it produced.
+  const extendRef = useRef<{ anchor: CellPos; head: CellPos; selection: Selection } | null>(null);
   const isRange = !!selection && (selection.rowIds.length > 1 || selection.columnIds.length > 1);
 
   // ---- View (search / filter / sort): display order only, never saved ----
@@ -546,6 +549,37 @@ export function TableBlockView({
     }
   };
 
+  // ---- Shift+arrow: grow or shrink the selected range by one row/column ----
+  const extendSelection = (key: string, from: Selection): boolean => {
+    const current = extendRef.current?.selection === from ? extendRef.current : null;
+    const anchor = current?.anchor ?? { r: from.rowIds[0], c: from.columnIds[0] };
+    const start = current?.head ?? { r: from.rowIds[from.rowIds.length - 1], c: from.columnIds[from.columnIds.length - 1] };
+    const head = { ...start };
+    if (key === "ArrowDown") head.r = nextRow(start.r) ?? start.r;
+    else if (key === "ArrowUp") head.r = prevRow(start.r) ?? start.r;
+    else if (key === "ArrowRight") head.c = Math.min(start.c + 1, colCount - 1);
+    else if (key === "ArrowLeft") head.c = Math.max(start.c - 1, 0);
+    else return false;
+
+    // Rows follow the on-screen order, which sorting/filtering can change.
+    const a = displayIndex.get(anchor.r);
+    const b = displayIndex.get(head.r);
+    if (a === undefined || b === undefined) return false;
+    const left = Math.min(anchor.c, head.c);
+    const next: Selection = {
+      rowIds: displayRows.slice(Math.min(a, b), Math.max(a, b) + 1),
+      columnIds: Array.from({ length: Math.abs(anchor.c - head.c) + 1 }, (_, i) => left + i),
+    };
+    extendRef.current = { anchor, head, selection: next };
+    // Hold the focus in the table right away: closing the cell editor would
+    // drop it until the next frame, losing keys pressed in quick succession.
+    tableRef.current?.focus({ preventScroll: true });
+    setEditing(null);
+    setSelection(next);
+    focusCellBox(head.r, head.c); // keeps the moving edge scrolled into view
+    return true;
+  };
+
   // ---- Keyboard while a cell is open for editing ----
   const moveEditTo = (target: CellPos | undefined, caret: CaretMode) => {
     if (target) startEdit(target.r, target.c, caret);
@@ -618,6 +652,20 @@ export function TableBlockView({
       return;
     }
 
+    if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Left/right first select text; they reach for the next cell only once
+      // the moving end of the text selection is at the cell's edge.
+      const collapsed = caretStart === caretEnd;
+      const backward = input.selectionDirection === "backward";
+      const leaves =
+        e.key === "ArrowDown" ||
+        e.key === "ArrowUp" ||
+        (e.key === "ArrowRight" && caretEnd === value.length && (collapsed || !backward)) ||
+        (e.key === "ArrowLeft" && caretStart === 0 && (collapsed || backward));
+      if (leaves && extendSelection(e.key, singleCell(r, c))) e.preventDefault();
+      return;
+    }
+
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       const target = e.key === "ArrowDown" ? nextRow(r) : prevRow(r);
@@ -654,6 +702,10 @@ export function TableBlockView({
     const { rowIds, columnIds } = selection;
     const c = columnIds[0];
     const r = rowIds[0];
+    if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && extendSelection(e.key, selection)) {
+      e.preventDefault();
+      return;
+    }
     const moveSel = (nr: number | undefined, nc: number) => {
       if (nr === undefined || nc < 0 || nc >= colCount) return;
       e.preventDefault();
