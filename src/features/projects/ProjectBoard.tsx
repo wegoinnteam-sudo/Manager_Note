@@ -1,5 +1,5 @@
-import { PhotoPicker, Photos } from "./ProjectPhotos";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { PhotoPicker, Photos, pastedImages } from "./ProjectPhotos";
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
 import { HANDOVER_ALL_ACK_NAMES, type TeamMemberDTO } from "@shared/types";
 import type { Project, ProjectDetail, ProjectInput, ProjectTask, ProjectTaskInput, ProjectTaskUpdate } from "@shared/projects";
 import { api, ApiClientError, type PhotoFiles } from "@/lib/api";
@@ -33,17 +33,30 @@ function PersonField({ name, label, value }: { name: string; label: string; valu
   return <label>{label}<input name={name} list="project-staff" defaultValue={value} maxLength={60} placeholder="미배정" /></label>;
 }
 
+function usePhotoDraft(busy: boolean) {
+  const [files, setFiles] = useState<PhotoFiles>({});
+  const paste = (event: ClipboardEvent<HTMLFormElement>) => {
+    if (busy || event.defaultPrevented) return;
+    const images = pastedImages(event);
+    if (!images.length) return;
+    const row = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-subtask-id]") : null;
+    const key = row?.dataset.subtaskId ?? "main";
+    setFiles(current => ({ ...current, [key]: [...(current[key] ?? []), ...images] }));
+  };
+  return { files, setFiles, paste };
+}
+
 function ProjectForm({ project, busy, save, cancel }: {
   project?: Project; busy: boolean; save: (input: ProjectInput, version: number, files: PhotoFiles) => void; cancel: () => void;
 }) {
-  const [files, setFiles] = useState<PhotoFiles>({});
+  const { files, setFiles, paste } = usePhotoDraft(busy);
   const [initial] = useState(() => project ?? { ...defaultProject, version: 0 });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     save(Object.fromEntries(new FormData(event.currentTarget)) as ProjectInput, initial.version, files);
   };
   return (
-    <form className="pj-form" onSubmit={submit}>
+    <form className="pj-form" onSubmit={submit} onPaste={paste}>
       <fieldset disabled={busy}>
         <label className="pj-wide">프로젝트명<input name="title" required maxLength={200} defaultValue={initial.title} /></label>
         <PersonField name="owner" label="프로젝트 담당자" value={initial.owner} />
@@ -54,6 +67,7 @@ function ProjectForm({ project, busy, save, cancel }: {
         ))}
         <div className="pj-wide">
           {project && <Photos projectId={project.id} photos={project.photos} />}
+          <small className="pj-muted">입력란에서 Ctrl+V 또는 ⌘V로 사진 붙여넣기</small>
           <PhotoPicker label="프로젝트" files={files.main} change={main => setFiles({ main })} />
         </div>
         <div className="pj-actions pj-wide">
@@ -68,7 +82,7 @@ function ProjectForm({ project, busy, save, cancel }: {
 function TaskForm({ projectId, task, busy, save, cancel }: {
   projectId: string; task?: ProjectTask; busy: boolean; save: (input: ProjectTaskInput, version: number, files: PhotoFiles) => void; cancel: () => void;
 }) {
-  const [files, setFiles] = useState<PhotoFiles>({});
+  const { files, setFiles, paste } = usePhotoDraft(busy);
   const [initial] = useState(() => task ?? { ...defaultTask, version: 0 });
   const [subtasks, setSubtasks] = useState(initial.subtasks);
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -77,7 +91,7 @@ function TaskForm({ projectId, task, busy, save, cancel }: {
     save({ ...fields, status: fields.status ?? "todo", subtasks }, initial.version, files);
   };
   return (
-    <form className="pj-form" onSubmit={submit}>
+    <form className="pj-form" onSubmit={submit} onPaste={paste}>
       <fieldset disabled={busy}>
         <label className="pj-wide">업무 내용<input name="title" required maxLength={200} defaultValue={initial.title} /></label>
         <PersonField name="assignee" label="업무 담당자" value={initial.assignee} />
@@ -93,12 +107,13 @@ function TaskForm({ projectId, task, busy, save, cancel }: {
         <label className="pj-wide">확인 기준 및 점검 항목<textarea name="verification" rows={2} maxLength={4000} defaultValue={initial.verification} /></label>
         <div className="pj-wide">
           {task && <Photos projectId={projectId} taskId={task.id} photos={task.photos} />}
+          <small className="pj-muted">업무 또는 하위 업무 입력란에서 Ctrl+V 또는 ⌘V로 사진 붙여넣기</small>
           <PhotoPicker label="업무" files={files.main} change={main => setFiles({ ...files, main })} />
         </div>
         <div className="pj-wide pj-subtasks">
           {subtasks.map((item, index) => (
-            <div className="pj-subtask-edit" key={item.id}>
-              <input aria-label={`하위 업무 ${index + 1}`} required maxLength={200} value={item.title}
+            <div className="pj-subtask-edit" key={item.id} data-subtask-id={item.id}>
+              <input autoFocus={!initial.subtasks.some(part => part.id === item.id)} aria-label={`하위 업무 ${index + 1}`} required maxLength={200} value={item.title}
                 onChange={(event) => setSubtasks(subtasks.map((part) => part.id === item.id ? { ...part, title: event.target.value } : part))} />
               <button type="button" onClick={() => {
                 setSubtasks(subtasks.filter(part => part.id !== item.id));

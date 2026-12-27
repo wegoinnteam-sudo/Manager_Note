@@ -1,5 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ClipboardEvent } from "react";
 import type { ProjectPhoto } from "@shared/projects";
+
+const imageTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+
+export function pastedImages(event: ClipboardEvent) {
+  const { files, items } = event.clipboardData;
+  // Browsers may expose the same file through both collections.
+  const candidates = files?.length ? Array.from(files)
+    : Array.from(items ?? []).filter(item => item.kind === "file").map(item => item.getAsFile());
+  const images = candidates.filter((file): file is File => !!file && imageTypes.includes(file.type));
+  if (images.length) event.preventDefault();
+  return images;
+}
 
 export function Photos({ photos, projectId, taskId, target = "main" }: {
   photos?: ProjectPhoto[]; projectId: string; taskId?: string; target?: string;
@@ -32,7 +44,7 @@ export function PhotoPicker({ label, files = [], change }: {
 }) {
   return <div className="pj-photos">
     <label className="pj-attach">+ 사진 첨부
-      <input type="file" multiple aria-label={label + " 사진 첨부"} accept="image/jpeg,image/png,image/webp,image/gif"
+      <input type="file" multiple aria-label={label + " 사진 첨부"} accept={imageTypes.join(",")}
         onChange={event => {
           change([...files, ...Array.from(event.currentTarget.files ?? [])]);
           event.currentTarget.value = "";

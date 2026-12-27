@@ -168,11 +168,19 @@ it("attaches selected images to the new subtask when editing a task", async () =
     const file = new File(["photo"], "창문.png", { type: "image/png" });
     fireEvent.change(screen.getByLabelText("하위 업무 1 사진 첨부"), { target: { files: [file] } });
     expect(screen.getByAltText("창문.png")).toBeInTheDocument();
+    const subtask = screen.getByLabelText("하위 업무 1");
+    const capture = new File(["capture"], "캡처.png", { type: "image/png" });
+    const item = { kind: "file", getAsFile: () => capture };
+    expect(fireEvent.paste(subtask, { clipboardData: { files: [capture], items: [item] } })).toBe(false);
+    expect(screen.getByAltText("캡처.png")).toBeInTheDocument();
+    expect(fireEvent.paste(subtask, { clipboardData: { items: [{ kind: "string" }] } })).toBe(true);
+    fireEvent.paste(screen.getByLabelText("업무 내용"), { clipboardData: { items: [item] } });
     expect(save).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("업무 저장"));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
     const [, , input, files] = save.mock.calls[0];
-    expect(files?.[input.subtasks[0].id]).toEqual([file]);
+    expect(files?.[input.subtasks[0].id]).toEqual([file, capture]);
+    expect(files?.main).toEqual([capture]);
     await waitFor(() => expect(screen.queryByAltText("창문.png")).toBeNull());
   } finally { vi.unstubAllGlobals(); }
 });
