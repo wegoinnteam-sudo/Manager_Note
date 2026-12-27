@@ -319,3 +319,58 @@ describe("column width", () => {
     expect(latest.colWidths![0]).toBeGreaterThan(100);
   });
 });
+
+describe("Shift+arrow cell selection", () => {
+  const grid: Table = { id: "table", type: "table", rows: [["이름", "값"], ["a1", "b1"], ["a2", "b2"], ["a3", "b3"]] };
+  const selected = () => [...document.querySelectorAll<HTMLElement>(".table-block__cell--selected")].map((cell) => cell.dataset.tableCell);
+  const shift = (key: string) => {
+    const table = document.querySelector("[data-table-selection]")!;
+    fireEvent.keyDown(document.querySelector("textarea") ?? table.querySelector("[data-cell]")!, { key, shiftKey: true });
+  };
+
+  it("extends from the cell being edited, shrinks back, and crosses to the other side", () => {
+    render(<Harness start={grid} />);
+    clickCell("a2");
+    shift("ArrowDown");
+    expect(selected()).toEqual(["2-0", "3-0"]);
+    expect(document.querySelector("[data-table-selection]")).toHaveFocus(); // ready for the next key at once
+    shift("ArrowDown"); // already on the last row
+    shift("ArrowRight");
+    expect(selected()).toEqual(["2-0", "2-1", "3-0", "3-1"]);
+    shift("ArrowUp");
+    expect(selected()).toEqual(["2-0", "2-1"]);
+    shift("ArrowUp");
+    expect(selected()).toEqual(["1-0", "1-1", "2-0", "2-1"]);
+    expect(latest.rows).toEqual(grid.rows);
+  });
+
+  it("clears exactly the extended range with Delete", () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<Harness start={grid} />);
+    clickCell("b1");
+    shift("ArrowDown");
+    fireEvent.keyDown(document.querySelector("[data-cell='2-1']")!, { key: "Delete" });
+    expect(latest.rows).toEqual([["이름", "값"], ["a1", ""], ["a2", ""], ["a3", "b3"]]);
+  });
+
+  it("keeps Shift+Left/Right selecting text until the caret reaches the cell's edge", () => {
+    render(<Harness start={grid} />);
+    clickCell("a1");
+    const editor = document.querySelector("textarea")!;
+    editor.setSelectionRange(1, 1);
+    shift("ArrowRight");
+    expect(document.querySelector("textarea")).toBe(editor);
+    editor.setSelectionRange(1, 2, "forward");
+    shift("ArrowRight");
+    expect(selected()).toEqual(["1-0", "1-1"]);
+  });
+
+  it("follows the on-screen row order when the table is searched", () => {
+    const start: Table = { ...grid, rows: [["이름"], ["x1"], ["y"], ["x2"], ["x3"], ["y2"], ["y3"], ["y4"]] };
+    render(<Harness start={start} />);
+    fireEvent.change(screen.getByLabelText("표에서 검색"), { target: { value: "x" } });
+    clickCell("x1");
+    shift("ArrowDown");
+    expect(selected()).toEqual(["1-0", "3-0"]);
+  });
+});
