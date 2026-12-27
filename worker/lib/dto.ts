@@ -122,6 +122,7 @@ export function toActivityFeedItemDTO(row: ActivityFeedRow): ActivityFeedItemDTO
     metadata,
     createdAt: row.created_at,
     acked: !!row.acked,
+    isNew: !!row.is_new,
     ...(row.page_title === undefined ? {} : {
       historyPage: {
         title: row.page_title,

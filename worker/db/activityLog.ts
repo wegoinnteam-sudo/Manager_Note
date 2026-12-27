@@ -69,6 +69,7 @@ const NOT_SELF_CLAUSE = `
 
 export interface ActivityFeedRow extends ActivityLogRow {
   acked: number;
+  is_new?: number;
   page_title?: string;
   page_deleted?: number;
   page_content_json?: string | null;
@@ -114,38 +115,34 @@ export async function listActivityFeed(
     return results ?? [];
   }
 
-  const { results } = await db
-    .prepare(
-      `SELECT a.*, CASE WHEN k.guest_name IS NULL THEN 0 ELSE 1 END AS acked
-       FROM activity_logs a
-       INNER JOIN pages p ON p.id = a.page_id AND p.team_id = a.team_id AND p.is_deleted = 0
-       LEFT JOIN activity_acks k ON k.activity_id = a.id AND k.guest_name = ?1
-       WHERE a.team_id = ?3
-         AND a.page_id IS NOT NULL
-         AND a.actor_id IS NOT NULL
-         AND k.guest_name IS NULL
-         AND ${NOT_SELF_CLAUSE}
-         AND a.action IN (?4, ?5, ?6, ?7, ?8)
-       ORDER BY a.created_at DESC, a.rowid DESC
-       LIMIT ?9`,
-    )
-    .bind(viewer.guestName, viewer.userId, teamId, ...FEED_ACTIONS, limit)
-    .all<ActivityFeedRow>();
-
   // Every save creates its own row (one per PATCH), so a page edited several
   // times before anyone acks piles up as that many "process" entries here.
   // Collapse those down to just the newest per page — the viewer wants to
   // see what changed since they last looked, not each intermediate save.
-  const seenPages = new Set<string>();
-  const deduped: ActivityFeedRow[] = [];
-  for (const row of results ?? []) {
-    if (row.page_id) {
-      if (seenPages.has(row.page_id)) continue;
-      seenPages.add(row.page_id);
-    }
-    deduped.push(row);
-  }
-  return deduped;
+  // Done before LIMIT so one busy page can't push the others out.
+  const { results } = await db
+    .prepare(
+      `WITH unacked AS (
+         SELECT a.*, a.rowid AS log_order,
+           ROW_NUMBER() OVER (PARTITION BY a.page_id ORDER BY a.created_at DESC, a.rowid DESC) AS edit_rank,
+           MAX(a.action = 'page.created') OVER (PARTITION BY a.page_id) AS is_new
+         FROM activity_logs a
+         INNER JOIN pages p ON p.id = a.page_id AND p.team_id = a.team_id AND p.is_deleted = 0
+         LEFT JOIN activity_acks k ON k.activity_id = a.id AND k.guest_name = ?1
+         WHERE a.team_id = ?3
+           AND a.actor_id IS NOT NULL
+           AND k.guest_name IS NULL
+           AND ${NOT_SELF_CLAUSE}
+           AND a.action IN (?4, ?5, ?6, ?7, ?8)
+       )
+       SELECT *, 0 AS acked FROM unacked
+       WHERE edit_rank = 1
+       ORDER BY created_at DESC, log_order DESC
+       LIMIT ?9`,
+    )
+    .bind(viewer.guestName, viewer.userId, teamId, ...FEED_ACTIONS, limit)
+    .all<ActivityFeedRow>();
+  return results ?? [];
 }
 
 /** Returns false if the activity doesn't exist (or belongs to another team), so the route can 404. */

@@ -23,6 +23,8 @@ import type {
 } from "@shared/types";
 import type { AiAnswer, AiStatus } from "@shared/ai";
 
+export const GUEST_NAME_KEY = "th_guest_name";
+
 export class ApiClientError extends Error {
   status: number;
   code: string;
@@ -59,6 +61,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiClientError(res.status, body?.error ?? "error", body?.message ?? `요청 실패 (${res.status})`);
   }
   return body as T;
+}
+
+// The activity feed tells teammates apart by this name, not by login (most
+// share one account), so an edit sent without it is hidden from everyone as
+// if it were their own. Callers may pass a name; this covers those that don't.
+function storedGuestName(): string | undefined {
+  return localStorage.getItem(GUEST_NAME_KEY) || undefined;
 }
 
 const projectsPath = "/api/projects";
@@ -119,7 +128,10 @@ export const api = {
     authorName?: string;
     tags?: string[];
     orderKey?: number;
-  }) => request<PageDetailDTO>("/api/pages", { method: "POST", body: JSON.stringify(input) }),
+  }) => request<PageDetailDTO>("/api/pages", {
+    method: "POST",
+    body: JSON.stringify({ ...input, authorName: input.authorName || storedGuestName() }),
+  }),
   getPage: (id: string) => request<PageDetailDTO>(`/api/pages/${id}`),
   updatePageMeta: (
     id: string,
@@ -142,11 +154,14 @@ export const api = {
       category?: PageCategory | null;
       description?: string | null;
     },
-  ) => request<PageDetailDTO>(`/api/pages/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+  ) => request<PageDetailDTO>(`/api/pages/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ ...input, guestName: input.guestName || storedGuestName() }),
+  }),
   updatePageContent: (id: string, expectedVersion: number, content: PageContent, guestName?: string) =>
     request<PageDetailDTO>(`/api/pages/${id}/content`, {
       method: "PATCH",
-      body: JSON.stringify({ expectedVersion, content, guestName }),
+      body: JSON.stringify({ expectedVersion, content, guestName: guestName || storedGuestName() }),
     }),
   deletePage: (id: string, guestName?: string) =>
     request<{ ok: true }>(`/api/pages/${id}${guestName ? `?guestName=${encodeURIComponent(guestName)}` : ""}`, { method: "DELETE" }),
@@ -216,8 +231,6 @@ export const api = {
     request<{ ok: true }>(`/api/admin/users/${id}/role`, { method: "PATCH", body: JSON.stringify({ role }) }),
   adminSetActive: (id: string, isActive: boolean) =>
     request<{ ok: true }>(`/api/admin/users/${id}/active`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
-  adminSeedWegoinnDbContent: () =>
-    request<{ pagesCreated: number; contentFilled: number }>("/api/admin/seed-wegoinn-db-content", { method: "POST" }),
 
   listHandoverNotices: () => request<{ notices: HandoverNoticeDTO[] }>("/api/handover"),
   createHandoverNotice: (input: {

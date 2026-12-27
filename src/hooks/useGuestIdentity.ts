@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
+import { GUEST_NAME_KEY as NAME_KEY } from "@/lib/api";
 
-const NAME_KEY = "th_guest_name";
 const CLIENT_ID_KEY = "th_guest_client_id";
 const COLOR_KEY = "th_guest_color";
 const ANIMAL_KEY = "th_guest_animal";

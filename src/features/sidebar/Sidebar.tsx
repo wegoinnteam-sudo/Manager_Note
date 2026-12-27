@@ -3,7 +3,8 @@ import type { HandoverNoticeDTO, PageCategoryDTO, PageDetailDTO, PageSummaryDTO,
 import { buildPageTree, type PageTreeNode } from "@/hooks/usePages";
 import type { PresenceUser } from "@/hooks/usePresence";
 import type { ThemePreference } from "@/hooks/useTheme";
-import { EditCountBadge } from "@/components/EditCountBadge";
+import { EditCountBadge, EditDot } from "@/components/EditCountBadge";
+import type { PendingEdits } from "@/lib/activityCategories";
 import { api } from "@/lib/api";
 import { defaultAuthorColor } from "@/lib/authorColors";
 import { CANCELLATION_PATH } from "@/features/cancellations/cancellationUtils";
@@ -46,6 +47,7 @@ function PageTreeRow({
   onDrop,
   onDragEnd,
   viewersByPage,
+  pendingEdits,
   onContextMenu,
   editingPageId,
   onStartRename,
@@ -66,6 +68,7 @@ function PageTreeRow({
   onDrop: (event: DragEvent, page: PageSummaryDTO) => void;
   onDragEnd: () => void;
   viewersByPage: Map<string, PresenceUser[]>;
+  pendingEdits: PendingEdits;
   onContextMenu: (event: React.MouseEvent, page: PageSummaryDTO) => void;
   editingPageId: string | null;
   onStartRename: (page: PageSummaryDTO) => void;
@@ -154,6 +157,8 @@ function PageTreeRow({
             {node.page.title}
           </span>
         )}
+        {/* While collapsed, stand in for edits on the hidden subpages too. */}
+        <EditDot show={(hasChildren && !expanded ? pendingEdits.pageIdsWithAncestors : pendingEdits.pageIds).has(node.page.id)} />
         {viewers.length > 0 && (
           <span className="page-tree__viewers" title={viewers.map((v) => v.name).join(", ")}>
             {viewers.slice(0, 3).map((v) => (
@@ -201,6 +206,7 @@ function PageTreeRow({
               onDrop={onDrop}
               onDragEnd={onDragEnd}
               viewersByPage={viewersByPage}
+              pendingEdits={pendingEdits}
               onContextMenu={onContextMenu}
               editingPageId={editingPageId}
               onStartRename={onStartRename}
@@ -218,7 +224,7 @@ export function Sidebar({
   teamName,
   pages,
   categories,
-  editCounts,
+  pendingEdits,
   handoverNotices,
   activePageId,
   onOpenPage,
@@ -241,7 +247,7 @@ export function Sidebar({
   user: UserDTO;
   pages: PageSummaryDTO[];
   categories: PageCategoryDTO[];
-  editCounts: Map<string, number>;
+  pendingEdits: PendingEdits;
   handoverNotices: HandoverNoticeDTO[];
   activePageId: string | null;
   onOpenPage: (id: string) => void;
@@ -665,7 +671,7 @@ export function Sidebar({
               <span className="page-tree__category-dot" style={{ background: category.color }} />
               <strong>{category.label}</strong>
               <span className="page-tree__category-count">{nodes.length}</span>
-              <EditCountBadge count={editCounts.get(category.key) ?? 0} />
+              <EditCountBadge count={pendingEdits.byCategory.get(category.key) ?? 0} />
             </button>
             {expandedCategories.has(category.key) &&
               nodes.map((node) => (
@@ -688,6 +694,7 @@ export function Sidebar({
                     setDropTarget(null);
                   }}
                   viewersByPage={viewersByPage}
+                  pendingEdits={pendingEdits}
                   onContextMenu={(event, page) => {
                     event.preventDefault();
                     setMoving(false);

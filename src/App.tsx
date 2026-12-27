@@ -12,9 +12,9 @@ import { useTheme } from "@/hooks/useTheme";
 import { useDisplaySettings } from "@/hooks/useDisplaySettings";
 import { usePageCategories } from "@/hooks/usePageCategories";
 import { useHandoverNotices } from "@/hooks/useHandoverNotices";
-import { useActivityFeed } from "@/hooks/useActivityFeed";
+import { useActivityFeed, useRefreshPagesOnActivity } from "@/hooks/useActivityFeed";
 import { api } from "@/lib/api";
-import { countActivityByCategory } from "@/lib/activityCategories";
+import { collectPendingEdits } from "@/lib/activityCategories";
 import { Sidebar } from "@/features/sidebar/Sidebar";
 import { WegoinnBoard } from "@/features/board/WegoinnBoard";
 import { HandoverBoard } from "@/features/handover/HandoverBoard";
@@ -40,11 +40,12 @@ function AppShell({ user, identity, onChangeGuestName }: { user: UserDTO; identi
   const displaySettings = useDisplaySettings();
   const { categories, refresh: refreshCategories } = usePageCategories();
   const { notices: handoverNotices, loaded: handoverLoaded, error: handoverError, refresh: refreshHandoverNotices } = useHandoverNotices();
-  // One shared feed drives the board's bottom bar and the red per-category
-  // counts (sidebar + board columns), so a "✓" clears all of them at once.
+  // One shared feed drives the board's bottom bar and the red "확인 필요"
+  // marks (sidebar + board), so a "✓" clears all of them at once.
   const activityFeed = useActivityFeed(identity.name);
-  const editCounts = useMemo(
-    () => countActivityByCategory(activityFeed.items, pages, categories),
+  useRefreshPagesOnActivity(activityFeed.items, refreshPages);
+  const pendingEdits = useMemo(
+    () => collectPendingEdits(activityFeed.items, pages, categories),
     [activityFeed.items, pages, categories],
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -228,7 +229,7 @@ function AppShell({ user, identity, onChangeGuestName }: { user: UserDTO; identi
         onNavigate={navigate}
         guestName={identity.name}
         activityFeed={activityFeed}
-        editCounts={editCounts}
+        pendingEdits={pendingEdits}
       />
     );
   } else if (path === "/project") {
@@ -299,7 +300,7 @@ function AppShell({ user, identity, onChangeGuestName }: { user: UserDTO; identi
           user={user}
           pages={pages}
           categories={categories}
-          editCounts={editCounts}
+          pendingEdits={pendingEdits}
           handoverNotices={handoverNotices}
           activePageId={activePageId}
           onOpenPage={openPage}

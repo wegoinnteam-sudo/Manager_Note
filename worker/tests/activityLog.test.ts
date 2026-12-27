@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { createTestDb } from "./helpers/fakeD1";
-import { ackAllActivity, listActivityFeed, logActivity } from "../db/activityLog";
+import { ackActivity, ackAllActivity, listActivityFeed, logActivity } from "../db/activityLog";
 import { createPage, softDeletePage, updatePageContent } from "../db/pages";
 import { toActivityFeedItemDTO } from "../lib/dto";
 
@@ -94,4 +94,27 @@ it("labels empty and removed content and keeps deleted pages in history", async 
   expect(deletedHistory[0].action).toBe("page.deleted");
   expect(deletedHistory.every((item) => item.historyPage?.deleted && item.historyPage.contentUnavailable)).toBe(true);
   expect(await listActivityFeed(db, "team", viewer)).toEqual([]);
+});
+
+it("announces a teammate's new page as new until acked, even after busy edits", async () => {
+  const db = createTestDb();
+  await db.prepare("INSERT INTO teams (id, name) VALUES ('team', 'Team')").run();
+  await db.prepare("INSERT INTO users (id, email, name, role) VALUES ('shared', 'shared@test.local', 'Shared', 'editor')").run();
+  const viewer = { userId: "shared", guestName: "Viewer" };
+  const { page: added } = await createPage(db, { teamId: "team", parentId: null, title: "Added", createdBy: "shared" });
+  const { page: busy } = await createPage(db, { teamId: "team", parentId: null, title: "Busy", createdBy: "shared" });
+  const base = { teamId: "team", actorId: "shared", actorName: "Writer" };
+  await logActivity(db, { ...base, pageId: added.id, action: "page.created" });
+  await logActivity(db, { ...base, pageId: added.id, action: "page.updated" });
+  for (let i = 0; i < 5; i++) await logActivity(db, { ...base, pageId: busy.id, action: "content.updated" });
+
+  const feed = async (limit?: number) =>
+    (await listActivityFeed(db, "team", viewer, limit)).map(toActivityFeedItemDTO).map((item) => [item.pageId, item.action, item.isNew]);
+  expect(await feed(2)).toEqual([[busy.id, "content.updated", false], [added.id, "page.updated", true]]);
+  expect(await listActivityFeed(db, "team", { userId: "shared", guestName: "Writer" })).toEqual([]);
+
+  const row = (await listActivityFeed(db, "team", viewer)).find((item) => item.page_id === added.id)!;
+  await ackActivity(db, { activityId: row.id, teamId: "team", guestName: "Viewer" });
+  await logActivity(db, { ...base, pageId: added.id, action: "content.updated" });
+  expect(await feed()).toEqual([[added.id, "content.updated", false], [busy.id, "content.updated", false]]);
 });

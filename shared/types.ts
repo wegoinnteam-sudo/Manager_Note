@@ -339,6 +339,9 @@ export interface ActivityFeedItemDTO {
   actorName: string | null;
   action: "page.created" | "content.updated" | "page.updated" | "status.changed" |
     "attachment.uploaded" | "page.deleted" | "attachment.deleted";
+  // The page itself was added since the viewer last acked it, even if
+  // `action` (its newest entry) is a later edit.
+  isNew: boolean;
   historyPage?: { title: string; deleted: boolean; contentUnavailable: boolean };
   metadata: Record<string, unknown>;
   createdAt: string;

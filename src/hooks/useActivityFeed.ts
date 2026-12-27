@@ -58,3 +58,22 @@ export function useActivityFeed(guestName: string) {
 
   return { items, ack, ackAll };
 }
+
+/**
+ * The page list is only fetched on load and after this browser's own edits,
+ * so a page a teammate just added (or renamed/moved) is unknown here until
+ * it's refetched — and the activity bar can't show an entry for a page it
+ * doesn't know. Refetch whenever the feed brings in an entry not seen yet.
+ */
+export function useRefreshPagesOnActivity(items: ActivityFeedItemDTO[], refreshPages: () => Promise<void>) {
+  const seenRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const fresh = items.map((item) => item.id).filter((id) => !seenRef.current.has(id));
+    if (fresh.length === 0) return;
+    fresh.forEach((id) => seenRef.current.add(id));
+    refreshPages().catch(() => {
+      // Forget them so the next poll tries again.
+      fresh.forEach((id) => seenRef.current.delete(id));
+    });
+  }, [items, refreshPages]);
+}

@@ -4314,6 +4314,21 @@ button.breadcrumb-block__item:hover {
   box-shadow: 0 0 0 2px var(--color-bg-sidebar);
 }
 
+.edit-count-badge {
+  white-space: nowrap;
+}
+
+.edit-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--color-danger);
+  vertical-align: middle;
+}
+
 .wdb__home-link {
   margin-top: 12px;
   border: 1px solid var(--color-border);
@@ -4351,10 +4366,6 @@ button.breadcrumb-block__item:hover {
   padding: 5px 10px;
   font-size: 12px;
   cursor: pointer;
-}
-
-.wdb__admin-tools-result {
-  color: var(--color-text-muted);
 }
 
 .wdb__header {

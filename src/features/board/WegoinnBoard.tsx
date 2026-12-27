@@ -9,8 +9,8 @@ import {
 import { api } from "@/lib/api";
 import { memberName } from "@/hooks/useTeamMembers";
 import type { useActivityFeed } from "@/hooks/useActivityFeed";
-import { EditCountBadge } from "@/components/EditCountBadge";
-import { UNCATEGORIZED_KEY, resolvePageCategory } from "@/lib/activityCategories";
+import { EditCountBadge, EditDot } from "@/components/EditCountBadge";
+import { UNCATEGORIZED_KEY, resolvePageCategory, type PendingEdits } from "@/lib/activityCategories";
 import { STATUS_LABELS } from "@/features/status/Status";
 import { WegoinnAiPanel } from "@/features/ai/WegoinnAiPanel";
 import { canManageSchedule, todayKey } from "@/features/pages/DatabaseView";
@@ -90,7 +90,7 @@ export function WegoinnBoard({
   onNavigate,
   guestName,
   activityFeed,
-  editCounts,
+  pendingEdits,
 }: {
   pages: PageSummaryDTO[];
   members: TeamMemberDTO[];
@@ -104,7 +104,7 @@ export function WegoinnBoard({
   onNavigate: (path: string) => void;
   guestName: string;
   activityFeed: ReturnType<typeof useActivityFeed>;
-  editCounts: Map<string, number>;
+  pendingEdits: PendingEdits;
 }) {
   const initial = useMemo(readQueryParams, []);
   const [view, setView] = useState<ViewMode>(initial.view);
@@ -115,8 +115,6 @@ export function WegoinnBoard({
   const [dropBeforeId, setDropBeforeId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<{ field: SortField; dir: "asc" | "desc" }>({ field: "title", dir: "asc" });
-  const [contentSeeding, setContentSeeding] = useState(false);
-  const [contentSeedResult, setContentSeedResult] = useState<{ pagesCreated: number; contentFilled: number } | null>(null);
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryColor, setNewCategoryColor] = useState("#2563eb");
@@ -328,17 +326,6 @@ export function WegoinnBoard({
     await onPagesChanged();
   };
 
-  const runContentSeed = async () => {
-    setContentSeeding(true);
-    try {
-      const result = await api.adminSeedWegoinnDbContent();
-      setContentSeedResult(result);
-      await onPagesChanged();
-    } finally {
-      setContentSeeding(false);
-    }
-  };
-
   const toggleSort = (field: SortField) => {
     setSort((current) => (current.field === field ? { field, dir: current.dir === "asc" ? "desc" : "asc" } : { field, dir: "asc" }));
   };
@@ -347,17 +334,9 @@ export function WegoinnBoard({
     <>
     <div className="wdb">
       <div className="wdb__admin-tools">
-        <button type="button" disabled={contentSeeding} onClick={runContentSeed}>
-          {contentSeeding ? "채우는 중…" : "하위 페이지·본문 내용 채우기"}
-        </button>
         <button type="button" onClick={() => onNavigate("/admin")}>
           ⚙ 설정
         </button>
-        {contentSeedResult && (
-          <span className="wdb__admin-tools-result">
-            하위 페이지 {contentSeedResult.pagesCreated}개 생성, 본문 {contentSeedResult.contentFilled}개 채움
-          </span>
-        )}
       </div>
       <div className="wdb__header">
         <h2 className="wdb__title">🗂 Wegoinn DB</h2>
@@ -534,7 +513,7 @@ export function WegoinnBoard({
                 <span className="wdb-board__col-dot" style={{ background: col.color }} />
                 {col.label}
                 <span className="wdb-board__col-count">{col.items.length}</span>
-                <EditCountBadge count={editCounts.get(col.key ?? UNCATEGORIZED_KEY) ?? 0} />
+                <EditCountBadge count={pendingEdits.byCategory.get(col.key ?? UNCATEGORIZED_KEY) ?? 0} />
                 {canEdit && col.key !== null && (
                   <button
                     type="button"
@@ -570,6 +549,7 @@ export function WegoinnBoard({
                 >
                   <div className="wdb-card__title">
                     <HighlightedText text={page.title || "제목 없음"} query={query} />
+                    <EditDot show={pendingEdits.pageIdsWithAncestors.has(page.id)} />
                   </div>
                   {page.description && (
                     <div className="wdb-card__desc">
@@ -632,6 +612,7 @@ export function WegoinnBoard({
                     <button type="button" className="wdb-table__title" onClick={() => onPeekPage(page.id)}>
                       <HighlightedText text={page.title || "제목 없음"} query={query} />
                     </button>
+                    <EditDot show={pendingEdits.pageIdsWithAncestors.has(page.id)} />
                   </td>
                   <td>
                     <CategoryBadge category={page.category} categories={categories} />
@@ -707,9 +688,12 @@ const ACTIVITY_FIELD_LABELS: Record<string, string> = {
 };
 
 function describeActivity(item: ActivityFeedItemDTO): string {
+  // A new page is usually titled/filled in right after it's created, so its
+  // latest entry is an edit — still announce it as new until it's acked.
+  if (item.isNew) return "신규 추가";
   switch (item.action) {
     case "page.created":
-      return "페이지 생성";
+      return "신규 추가";
     case "content.updated":
       return "본문 내용 수정";
     case "status.changed": {
