@@ -115,8 +115,6 @@ export function WegoinnBoard({
   const [dropBeforeId, setDropBeforeId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<{ field: SortField; dir: "asc" | "desc" }>({ field: "title", dir: "asc" });
-  const [seeding, setSeeding] = useState(false);
-  const [seedResult, setSeedResult] = useState<{ created: number; skipped: number } | null>(null);
   const [contentSeeding, setContentSeeding] = useState(false);
   const [contentSeedResult, setContentSeedResult] = useState<{ pagesCreated: number; contentFilled: number } | null>(null);
   const [addingCategory, setAddingCategory] = useState(false);
@@ -299,17 +297,6 @@ export function WegoinnBoard({
     await onPagesChanged();
   };
 
-  const runSeed = async () => {
-    setSeeding(true);
-    try {
-      const result = await api.adminSeedWegoinnDb();
-      setSeedResult({ created: result.created.length, skipped: result.skipped.length });
-      await onPagesChanged();
-    } finally {
-      setSeeding(false);
-    }
-  };
-
   const toggleSelect = (id: string) => {
     setSelected((current) => {
       const next = new Set(current);
@@ -360,20 +347,12 @@ export function WegoinnBoard({
     <>
     <div className="wdb">
       <div className="wdb__admin-tools">
-        <button type="button" disabled={seeding} onClick={runSeed}>
-          {seeding ? "만드는 중…" : "초기 자료 만들기"}
-        </button>
         <button type="button" disabled={contentSeeding} onClick={runContentSeed}>
           {contentSeeding ? "채우는 중…" : "하위 페이지·본문 내용 채우기"}
         </button>
         <button type="button" onClick={() => onNavigate("/admin")}>
           ⚙ 설정
         </button>
-        {seedResult && (
-          <span className="wdb__admin-tools-result">
-            자료 {seedResult.created}개 생성, {seedResult.skipped}개 건너뜀
-          </span>
-        )}
         {contentSeedResult && (
           <span className="wdb__admin-tools-result">
             하위 페이지 {contentSeedResult.pagesCreated}개 생성, 본문 {contentSeedResult.contentFilled}개 채움
@@ -500,7 +479,7 @@ export function WegoinnBoard({
       {roots.length === 0 ? (
         <div className="wdb__empty">
           <p>아직 등록된 자료가 없습니다.</p>
-          <p>위쪽 도구에서 초기 자료를 만들어보세요.</p>
+          {canEdit && <p>위쪽의 &quot;+ 새 자료&quot; 버튼으로 첫 자료를 만들어보세요.</p>}
         </div>
       ) : filtered.length === 0 ? (
         <div className="wdb__empty">
