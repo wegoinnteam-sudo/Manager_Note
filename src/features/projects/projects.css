@@ -202,3 +202,15 @@
   .pj-mine { grid-column: 1; grid-row: 1; position: static; max-height: none; }
   .pj-layout-main { grid-row: 2; }
 }
+
+.pj-photos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.pj-photos img { display: block; width: 76px; height: 64px; object-fit: cover; border-radius: 8px; }
+.pj-photos > div { position: relative; }
+.pj-page .pj-photos button:not(.hb-primary-button) {
+  position: absolute; top: 2px; right: 2px; padding: 0; width: 23px; height: 23px;
+  border: none; border-radius: 50%; background: #111b; color: white;
+}
+.pj-page .pj-photos .pj-attach { display: inline-flex; width: auto; font-size: .85rem; }
+.pj-photos .pj-attach input { height: 100%; }
+.pj-subtask-edit { flex-wrap: wrap; }
+.pj-subtask-edit > .pj-photos { flex-basis: 100%; margin: 0 0 8px; }

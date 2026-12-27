@@ -199,7 +199,7 @@ function PageMarginsDialog({ initial, defaults, onPreview, onApply, onCancel }: 
             onPreview(defaults);
           }}>기본값 복원</button>
           <button type="button" onClick={onCancel}>취소</button>
-          <button type="submit" disabled={!valid}>적용</button>
+          <button data-save-shortcut="save" type="submit" disabled={!valid}>적용</button>
         </footer>
       </form>
     </dialog>

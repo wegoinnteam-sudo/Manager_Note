@@ -1,3 +1,4 @@
+import { publicPhotos, readProjectForm, saveWithPhotos, storedPhotos } from "../lib/projectPhotos";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { projectSchema, taskSchema, type Project, type ProjectTask, type ProjectTaskInput } from "../../shared/projects";
@@ -33,12 +34,12 @@ function decodedHeader(c: Context<AppBindings>, name: string) {
 const versionSchema = z.number().int().positive();
 
 function toProject(row: ProjectRow): Project {
-  return { ...projectSchema.parse(JSON.parse(row.data)), id: row.id, version: row.version };
+  return { ...projectSchema.parse(JSON.parse(row.data)), photos: publicPhotos(row.data), id: row.id, version: row.version };
 }
 
 function toTask(row: TaskRow): ProjectTask {
   return {
-    ...taskSchema.parse(JSON.parse(row.data)), id: row.id, version: row.version,
+    ...taskSchema.parse(JSON.parse(row.data)), photos: publicPhotos(row.data), id: row.id, version: row.version,
     completedBy: row.completed_by, completedAt: row.completed_at,
   };
 }
@@ -76,18 +77,27 @@ projectsRoute.get("/:id", async (c) => {
 });
 
 projectsRoute.post("/", async (c) => {
-  const input = projectSchema.parse(await c.req.json());
+  const form = await readProjectForm(c);
+  const input = projectSchema.parse(form.fields);
   const id = crypto.randomUUID();
-  await c.env.DB.prepare("INSERT INTO projects (id, team_id, data) VALUES (?, ?, ?)")
-    .bind(id, c.var.teamId, JSON.stringify(input)).run();
-  return c.json({ ...input, id, version: 1 }, 201);
+  const photos = await saveWithPhotos(c, input, form.uploads, undefined, async (data) => {
+    await c.env.DB.prepare("INSERT INTO projects (id, team_id, data) VALUES (?, ?, ?)")
+      .bind(id, c.var.teamId, data).run();
+  });
+  return c.json({ ...input, photos, id, version: 1 }, 201);
 });
 
 projectsRoute.patch("/:id", async (c) => {
-  const { version, ...input } = projectSchema.extend({ version: versionSchema }).parse(await c.req.json());
-  const result = await c.env.DB.prepare(`UPDATE projects SET data = ?, version = version + 1 WHERE ${visibleProject} AND version = ?`)
-    .bind(JSON.stringify(input), c.req.param("id"), c.var.teamId, version).run();
-  if (!result.meta.changes) throw Errors.conflict();
+  const form = await readProjectForm(c);
+  const { version, ...input } = projectSchema.extend({ version: versionSchema }).parse(form.fields);
+  const current = await c.env.DB.prepare(`SELECT data FROM projects WHERE ${visibleProject} AND version = ?`)
+    .bind(c.req.param("id"), c.var.teamId, version).first<{ data: string }>();
+  if (!current) throw Errors.conflict();
+  await saveWithPhotos(c, input, form.uploads, current.data, async (data) => {
+    const result = await c.env.DB.prepare(`UPDATE projects SET data = ?, version = version + 1 WHERE ${visibleProject} AND version = ?`)
+      .bind(data, c.req.param("id"), c.var.teamId, version).run();
+    if (!result.meta.changes) throw Errors.conflict();
+  });
   return c.body(null, 204);
 });
 
@@ -98,28 +108,39 @@ projectsRoute.delete("/:id", async (c) => {
 });
 
 projectsRoute.post("/:id/tasks", async (c) => {
-  const { author, ...fields } = taskSchema.extend({ author: authorSchema }).parse(await c.req.json());
+  const form = await readProjectForm(c);
+  const { author, ...fields } = taskSchema.extend({ author: authorSchema }).parse(form.fields);
   const input = normalizeTask(fields);
-  const result = await c.env.DB.prepare(`INSERT INTO project_tasks (id, project_id, data, position, completed_by, completed_at)
-    SELECT ?, p.id, ?, COALESCE((SELECT MAX(position) FROM project_tasks WHERE project_id = p.id), 0) + 1, ?, ?
-    FROM projects p WHERE ${visibleProject}`)
-    .bind(crypto.randomUUID(), JSON.stringify(input), input.status === "done" ? authorName(c, author) : null,
-      input.status === "done" ? new Date().toISOString() : null, c.req.param("id"), c.var.teamId).run();
-  if (!result.meta.changes) throw Errors.notFound("프로젝트를 찾을 수 없습니다.");
+  if (form.uploads.length && !await c.env.DB.prepare(`SELECT id FROM projects WHERE ${visibleProject}`)
+    .bind(c.req.param("id"), c.var.teamId).first()) throw Errors.notFound("프로젝트를 찾을 수 없습니다.");
+  await saveWithPhotos(c, input, form.uploads, undefined, async (data) => {
+    const result = await c.env.DB.prepare(`INSERT INTO project_tasks (id, project_id, data, position, completed_by, completed_at)
+      SELECT ?, p.id, ?, COALESCE((SELECT MAX(position) FROM project_tasks WHERE project_id = p.id), 0) + 1, ?, ?
+      FROM projects p WHERE ${visibleProject}`)
+      .bind(crypto.randomUUID(), data, input.status === "done" ? authorName(c, author) : null,
+        input.status === "done" ? new Date().toISOString() : null, c.req.param("id"), c.var.teamId).run();
+    if (!result.meta.changes) throw Errors.notFound("프로젝트를 찾을 수 없습니다.");
+  });
   return c.body(null, 204);
 });
 
 projectsRoute.patch("/:id/tasks/:taskId", async (c) => {
-  const { author, version, ...fields } = taskSchema.extend({ author: authorSchema, version: versionSchema }).parse(await c.req.json());
+  const form = await readProjectForm(c);
+  const { author, version, ...fields } = taskSchema.extend({ author: authorSchema, version: versionSchema }).parse(form.fields);
   const input = normalizeTask(fields);
   const done = input.status === "done";
-  const result = await c.env.DB.prepare(`UPDATE project_tasks SET data = ?, version = version + 1,
-    completed_by = CASE WHEN ? THEN COALESCE(completed_by, ?) END,
-    completed_at = CASE WHEN ? THEN COALESCE(completed_at, ?) END
-    WHERE ${visibleTask} AND version = ?`)
-    .bind(JSON.stringify(input), Number(done), authorName(c, author), Number(done), new Date().toISOString(),
-      c.req.param("taskId"), c.req.param("id"), c.var.teamId, version).run();
-  if (!result.meta.changes) throw Errors.conflict();
+  const current = await c.env.DB.prepare(`SELECT data FROM project_tasks WHERE ${visibleTask} AND version = ?`)
+    .bind(c.req.param("taskId"), c.req.param("id"), c.var.teamId, version).first<{ data: string }>();
+  if (!current) throw Errors.conflict();
+  await saveWithPhotos(c, input, form.uploads, current.data, async (data) => {
+    const result = await c.env.DB.prepare(`UPDATE project_tasks SET data = ?, version = version + 1,
+      completed_by = CASE WHEN ? THEN COALESCE(completed_by, ?) END,
+      completed_at = CASE WHEN ? THEN COALESCE(completed_at, ?) END
+      WHERE ${visibleTask} AND version = ?`)
+      .bind(data, Number(done), authorName(c, author), Number(done), new Date().toISOString(),
+        c.req.param("taskId"), c.req.param("id"), c.var.teamId, version).run();
+    if (!result.meta.changes) throw Errors.conflict();
+  });
   return c.body(null, 204);
 });
 
@@ -196,4 +217,17 @@ projectsRoute.get("/:id/photos/:photoId", async (c) => {
   if (!photo) throw Errors.notFound("사진을 찾을 수 없습니다.");
   const response = await getFileMediaStream(c.env, photo.drive_file_id);
   return new Response(response.body, { headers: { "Content-Type": photo.photo_type, "Cache-Control": "private, no-cache" } });
+});
+
+projectsRoute.get("/:id/attachments/:photoId", async (c) => {
+  const taskId = c.req.query("task");
+  const scope = [c.req.param("id"), c.var.teamId];
+  const row = await (taskId
+    ? c.env.DB.prepare(`SELECT data FROM project_tasks WHERE ${visibleTask}`).bind(taskId, ...scope)
+    : c.env.DB.prepare(`SELECT data FROM projects WHERE ${visibleProject}`).bind(...scope)
+  ).first<{ data: string }>();
+  const photo = row && storedPhotos(row.data).find(p => p.id === c.req.param("photoId"));
+  if (!photo) throw Errors.notFound("사진을 찾을 수 없습니다.");
+  const media = await getFileMediaStream(c.env, photo.driveId);
+  return new Response(media.body, { headers: { "Content-Type": photo.mime, "Cache-Control": "private, no-cache" } });
 });

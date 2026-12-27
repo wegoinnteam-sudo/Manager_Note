@@ -101,7 +101,7 @@ export function CancellationForm({
       {error && <p className="cx-form__error" role="alert">{error}</p>}
       <div className="cx-form__actions">
         <button type="button" className="cx-btn" onClick={onCancel} disabled={saving}>취소</button>
-        <button type="submit" className="cx-btn cx-btn--primary" disabled={saving}>{saving ? "저장 중…" : initial ? "수정 저장" : "등록"}</button>
+        <button data-save-shortcut="save" type="submit" className="cx-btn cx-btn--primary" disabled={saving}>{saving ? "저장 중…" : initial ? "수정 저장" : "등록"}</button>
       </div>
     </form>
   );

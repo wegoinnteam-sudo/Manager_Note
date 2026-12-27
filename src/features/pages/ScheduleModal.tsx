@@ -204,7 +204,7 @@ export function ScheduleModal({
             {readOnly ? "닫기" : "취소"}
           </button>
           {!readOnly && (
-            <button type="button" className="schedule-modal__save" onClick={submit} disabled={!canSave}>
+            <button type="button" data-save-shortcut="save" className="schedule-modal__save" onClick={submit} disabled={!canSave}>
               {saving ? "저장 중…" : "저장"}
             </button>
           )}

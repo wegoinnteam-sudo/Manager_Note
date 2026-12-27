@@ -1,3 +1,4 @@
+import { useSaveShortcut } from "@/hooks/useSaveShortcut";
 import { AiQuestions } from "@/features/ai/AiQuestions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { UserDTO } from "@shared/types";
@@ -57,6 +58,7 @@ function AppShell({ user, identity, onChangeGuestName }: { user: UserDTO; identi
   // back through them one level at a time instead of losing the trail.
   const [peekStack, setPeekStack] = useState<Array<{ id: string; label: string | null; anchorLeft: number | null }>>([]);
   const peekDepthRef = useRef(0);
+  const savePageRef = useRef<(() => Promise<boolean>) | null>(null);
   const savePeekBeforeCloseRef = useRef<(() => Promise<boolean>) | null>(null);
   const closingPeekRef = useRef(false);
   const [closingPeek, setClosingPeek] = useState(false);
@@ -101,6 +103,7 @@ function AppShell({ user, identity, onChangeGuestName }: { user: UserDTO; identi
   }, []);
 
   const peekPageId = peekStack.length > 0 ? peekStack[peekStack.length - 1].id : null;
+  useSaveShortcut(savePageRef, savePeekBeforeCloseRef, !!peekPageId);
   const peekLabel = peekStack.length > 0 ? peekStack[peekStack.length - 1].label : null;
   const peekAnchorLeft = peekStack.length > 0 ? peekStack[peekStack.length - 1].anchorLeft : null;
 
@@ -258,6 +261,7 @@ function AppShell({ user, identity, onChangeGuestName }: { user: UserDTO; identi
     content = (
       <PageView
         key={activePageId}
+        saveBeforeCloseRef={savePageRef}
         pageId={activePageId}
         canEdit={canEdit}
         canDelete={canDeleteAll}

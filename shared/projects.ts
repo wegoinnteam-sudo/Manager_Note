@@ -30,8 +30,9 @@ export const taskSchema = z.object({
 
 export type ProjectInput = z.infer<typeof projectSchema>;
 export type ProjectTaskInput = z.infer<typeof taskSchema>;
-export type Project = ProjectInput & { id: string; version: number };
-export type ProjectTask = ProjectTaskInput & { id: string; version: number; completedBy: string | null; completedAt: string | null };
+export type ProjectPhoto = { id: string; name: string; target: string };
+export type Project = ProjectInput & { photos?: ProjectPhoto[]; id: string; version: number };
+export type ProjectTask = ProjectTaskInput & { photos?: ProjectPhoto[]; id: string; version: number; completedBy: string | null; completedAt: string | null };
 export type ProjectTaskUpdate = {
   id: string;
   taskId: string;

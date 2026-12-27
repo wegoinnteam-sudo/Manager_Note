@@ -1,3 +1,4 @@
+import { compressImageForUpload } from "./imageCompression";
 import type { CancellationInput } from "@shared/cancellations";
 import type { CancellationRecord } from "@/features/cancellations/types";
 import type { Project, ProjectDetail, ProjectInput, ProjectTaskInput } from "@shared/projects";
@@ -73,6 +74,26 @@ function storedGuestName(): string | undefined {
 
 const projectsPath = "/api/projects";
 
+export type PhotoFiles = Record<string, File[]>;
+
+async function saveProjectForm<T = void>(path: string, method: string, fields: object, files: PhotoFiles = {}) {
+  const json = JSON.stringify(fields);
+  const body = new FormData();
+  let total = 0;
+  const limit = 15 * 1024 * 1024;
+  for (const [target, selection] of Object.entries(files)) {
+    for (const file of selection) {
+      const photo = await compressImageForUpload(file, limit);
+      total += photo.size;
+      if (total > limit) throw new Error("사진 합계가 15MB를 초과합니다. 나누어 저장해 주세요.");
+      if (!photo.size) throw new Error("빈 사진은 첨부할 수 없습니다.");
+      body.append(target, photo);
+    }
+  }
+  if (total) body.set("fields", json);
+  return request<T>(projectsPath + path, { method, body: total ? body : json });
+}
+
 function projectMutation(path: string, method: string, input?: object) {
   return request<void>(projectsPath + path, { method, body: input && JSON.stringify(input) });
 }
@@ -89,15 +110,15 @@ export const api = {
 
   listProjects: () => request<Project[]>(projectsPath),
   getProject: (id: string) => request<ProjectDetail>(`${projectsPath}/${encodeURIComponent(id)}`),
-  createProject: (input: ProjectInput) =>
-    request<Project>(projectsPath, { method: "POST", body: JSON.stringify(input) }),
-  updateProject: (id: string, input: ProjectInput & { version: number }) =>
-    projectMutation(`/${id}`, "PATCH", input),
+  createProject: (input: ProjectInput, files?: PhotoFiles) =>
+    saveProjectForm<Project>("", "POST", input, files),
+  updateProject: (id: string, input: ProjectInput & { version: number }, files?: PhotoFiles) =>
+    saveProjectForm("/" + id, "PATCH", input, files),
   deleteProject: (id: string) => projectMutation(`/${id}`, "DELETE"),
-  createProjectTask: (id: string, input: ProjectTaskInput & { author: string }) =>
-    projectMutation(`/${id}/tasks`, "POST", input),
-  updateProjectTask: (id: string, taskId: string, input: ProjectTaskInput & { author: string; version: number }) =>
-    projectMutation(`/${id}/tasks/${taskId}`, "PATCH", input),
+  createProjectTask: (id: string, input: ProjectTaskInput & { author: string }, files?: PhotoFiles) =>
+    saveProjectForm(`/${id}/tasks`, "POST", input, files),
+  updateProjectTask: (id: string, taskId: string, input: ProjectTaskInput & { author: string; version: number }, files?: PhotoFiles) =>
+    saveProjectForm(`/${id}/tasks/${taskId}`, "PATCH", input, files),
   deleteProjectTask: (id: string, taskId: string) => projectMutation(`/${id}/tasks/${taskId}`, "DELETE"),
   reorderProjectTasks: (id: string, before: string[], after: string[]) =>
     projectMutation(`/${id}/order`, "PATCH", { before, after }),

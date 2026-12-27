@@ -1,7 +1,8 @@
+import { PhotoPicker, Photos } from "./ProjectPhotos";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { HANDOVER_ALL_ACK_NAMES, type TeamMemberDTO } from "@shared/types";
 import type { Project, ProjectDetail, ProjectInput, ProjectTask, ProjectTaskInput, ProjectTaskUpdate } from "@shared/projects";
-import { api, ApiClientError } from "@/lib/api";
+import { api, ApiClientError, type PhotoFiles } from "@/lib/api";
 import { compressImageForUpload } from "@/lib/imageCompression";
 import "../handover/handover.css";
 import "./projects.css";
@@ -33,12 +34,13 @@ function PersonField({ name, label, value }: { name: string; label: string; valu
 }
 
 function ProjectForm({ project, busy, save, cancel }: {
-  project?: Project; busy: boolean; save: (input: ProjectInput, version: number) => void; cancel: () => void;
+  project?: Project; busy: boolean; save: (input: ProjectInput, version: number, files: PhotoFiles) => void; cancel: () => void;
 }) {
+  const [files, setFiles] = useState<PhotoFiles>({});
   const [initial] = useState(() => project ?? { ...defaultProject, version: 0 });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    save(Object.fromEntries(new FormData(event.currentTarget)) as ProjectInput, initial.version);
+    save(Object.fromEntries(new FormData(event.currentTarget)) as ProjectInput, initial.version, files);
   };
   return (
     <form className="pj-form" onSubmit={submit}>
@@ -50,8 +52,12 @@ function ProjectForm({ project, busy, save, cancel }: {
         {Object.entries(projectNotes).map(([key, label]) => (
           <label key={key} className="pj-wide">{label}<textarea name={key} maxLength={4000} rows={2} defaultValue={initial[key as keyof typeof projectNotes]} /></label>
         ))}
+        <div className="pj-wide">
+          {project && <Photos projectId={project.id} photos={project.photos} />}
+          <PhotoPicker label="프로젝트" files={files.main} change={main => setFiles({ main })} />
+        </div>
         <div className="pj-actions pj-wide">
-          <button className="hb-primary-button" type="submit">프로젝트 저장</button>
+          <button className="hb-primary-button" data-save-shortcut="save" type="submit">프로젝트 저장</button>
           <button className="hb-secondary-button" type="button" onClick={cancel}>취소</button>
         </div>
       </fieldset>
@@ -59,15 +65,16 @@ function ProjectForm({ project, busy, save, cancel }: {
   );
 }
 
-function TaskForm({ task, busy, save, cancel }: {
-  task?: ProjectTask; busy: boolean; save: (input: ProjectTaskInput, version: number) => void; cancel: () => void;
+function TaskForm({ projectId, task, busy, save, cancel }: {
+  projectId: string; task?: ProjectTask; busy: boolean; save: (input: ProjectTaskInput, version: number, files: PhotoFiles) => void; cancel: () => void;
 }) {
+  const [files, setFiles] = useState<PhotoFiles>({});
   const [initial] = useState(() => task ?? { ...defaultTask, version: 0 });
   const [subtasks, setSubtasks] = useState(initial.subtasks);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const fields = Object.fromEntries(new FormData(event.currentTarget)) as Omit<ProjectTaskInput, "subtasks">;
-    save({ ...fields, status: fields.status ?? "todo", subtasks }, initial.version);
+    save({ ...fields, status: fields.status ?? "todo", subtasks }, initial.version, files);
   };
   return (
     <form className="pj-form" onSubmit={submit}>
@@ -84,19 +91,29 @@ function TaskForm({ task, busy, save, cancel }: {
         </label>
         <label className="pj-wide">다음 담당자에게 인계할 내용<textarea name="handover" rows={2} maxLength={4000} defaultValue={initial.handover} /></label>
         <label className="pj-wide">확인 기준 및 점검 항목<textarea name="verification" rows={2} maxLength={4000} defaultValue={initial.verification} /></label>
+        <div className="pj-wide">
+          {task && <Photos projectId={projectId} taskId={task.id} photos={task.photos} />}
+          <PhotoPicker label="업무" files={files.main} change={main => setFiles({ ...files, main })} />
+        </div>
         <div className="pj-wide pj-subtasks">
           {subtasks.map((item, index) => (
             <div className="pj-subtask-edit" key={item.id}>
               <input aria-label={`하위 업무 ${index + 1}`} required maxLength={200} value={item.title}
                 onChange={(event) => setSubtasks(subtasks.map((part) => part.id === item.id ? { ...part, title: event.target.value } : part))} />
-              <button type="button" onClick={() => setSubtasks(subtasks.filter((part) => part.id !== item.id))}>삭제</button>
+              <button type="button" onClick={() => {
+                setSubtasks(subtasks.filter(part => part.id !== item.id));
+                setFiles({ ...files, [item.id]: [] });
+              }}>삭제</button>
+              {task && <Photos projectId={projectId} taskId={task.id} photos={task.photos} target={item.id} />}
+              <PhotoPicker label={`하위 업무 ${index + 1}`} files={files[item.id]}
+                change={selection => setFiles({ ...files, [item.id]: selection })} />
             </div>
           ))}
           <button type="button" disabled={subtasks.length >= 50} onClick={() =>
             setSubtasks([...subtasks, { id: crypto.randomUUID(), title: "", done: false }])}>+ 하위 업무</button>
         </div>
         <div className="pj-actions pj-wide">
-          <button className="hb-primary-button" type="submit">업무 저장</button>
+          <button className="hb-primary-button" data-save-shortcut="save" type="submit">업무 저장</button>
           <button className="hb-secondary-button" type="button" onClick={cancel}>취소</button>
         </div>
       </fieldset>
@@ -113,8 +130,8 @@ function compareTaskCompletion(a: ProjectTask, b: ProjectTask) {
   return Number(a.status === "done") - Number(b.status === "done");
 }
 
-function SubtaskChecklist({ task, disabled, update }: {
-  task: ProjectTask; disabled: boolean; update: (input: ProjectTaskInput) => void;
+function SubtaskChecklist({ projectId, task, disabled, update }: {
+  projectId: string; task: ProjectTask; disabled: boolean; update: (input: ProjectTaskInput) => void;
 }) {
   if (!task.subtasks.length) return null;
   const progress = Math.round(taskCompletion(task) * 100);
@@ -129,7 +146,9 @@ function SubtaskChecklist({ task, disabled, update }: {
               onChange={() => update({ ...task, subtasks: task.subtasks.map((part) =>
                 part.id === item.id ? { ...part, done: !part.done } : part) })} />
             {item.title}
-          </label></li>
+          </label>
+          <Photos projectId={projectId} taskId={task.id} photos={task.photos} target={item.id} />
+          </li>
         ))}
       </ul>
     </div>
@@ -144,8 +163,8 @@ function TaskCard({ task, projectId, updates, canEdit, busy, author, save, move,
   const [comment, setComment] = useState("");
   const done = task.status === "done";
   const overdue = !done && task.dueDate && task.dueDate < seoulDate.format(new Date());
-  const update = (input: ProjectTaskInput, version = task.version, onSaved?: () => void) =>
-    save(() => api.updateProjectTask(projectId, task.id, { ...input, version, author }), onSaved);
+  const update = (input: ProjectTaskInput, version = task.version, onSaved?: () => void, files?: PhotoFiles) =>
+    save(() => api.updateProjectTask(projectId, task.id, { ...input, version, author }, files), onSaved);
   return (
     <article className="pj-task" data-done={done}
       onDragOver={drag ? (event) => event.preventDefault() : undefined}
@@ -175,10 +194,11 @@ function TaskCard({ task, projectId, updates, canEdit, busy, author, save, move,
         )}
       </div>
       {editing ? (
-        <TaskForm task={task} busy={busy} cancel={() => setEditing(false)} save={(input, version) => void update(input, version, () => setEditing(false))} />
+        <TaskForm projectId={projectId} task={task} busy={busy} cancel={() => setEditing(false)} save={(input, version, files) => void update(input, version, () => setEditing(false), files)} />
       ) : (
         <>
-          <SubtaskChecklist task={task} disabled={!canEdit || busy} update={(input) => void update(input)} />
+          <Photos projectId={projectId} taskId={task.id} photos={task.photos} />
+          <SubtaskChecklist projectId={projectId} task={task} disabled={!canEdit || busy} update={(input) => void update(input)} />
           {(task.handover || task.verification) && (
             <dl className="pj-notes">
               {task.handover && <div><dt>인수인계</dt><dd>{task.handover}</dd></div>}
@@ -207,7 +227,7 @@ function TaskCard({ task, projectId, updates, canEdit, busy, author, save, move,
               }}>
                 <label>진행 메모<textarea value={comment} onChange={(event) => setComment(event.target.value)} rows={2} maxLength={4000} /></label>
                 <div className="pj-actions">
-                  <button type="submit" disabled={busy || !comment.trim()}>메모 저장</button>
+                  <button data-save-shortcut="focused" type="submit" disabled={busy || !comment.trim()}>메모 저장</button>
                   <label className="pj-attach">사진 첨부
                     <input type="file" aria-label="사진 첨부" disabled={busy} accept="image/jpeg,image/png,image/webp,image/gif"
                       onChange={(event) => {
@@ -292,7 +312,7 @@ function MyWorkGroup({ project, tasks, author, canEdit, busy, save, open: openPr
                   <span className="pj-mine-title">{task.title}</span>
                 </label>
                 <span className="pj-mine-meta"><span>{priorities[task.priority]}</span>{due(task)}</span>
-                <SubtaskChecklist task={task} disabled={!canEdit || busy} update={(input) => update(task, input)} />
+                <SubtaskChecklist projectId={project.id} task={task} disabled={!canEdit || busy} update={(input) => update(task, input)} />
               </li>
             ))}
           </ul>
@@ -504,9 +524,9 @@ export function ProjectBoard({ canEdit, author, members }: { canEdit: boolean; a
         {projectForm === "new" && (
           <section className="pj-panel">
             <h2>새 프로젝트</h2>
-            <ProjectForm busy={busy} cancel={() => setProjectForm(null)} save={(input) => {
+            <ProjectForm busy={busy} cancel={() => setProjectForm(null)} save={(input, _version, files) => {
               let createdId = "";
-              void save(async () => { createdId = (await api.createProject(input)).id; }, () => select(createdId));
+              void save(async () => { createdId = (await api.createProject(input, files)).id; }, () => select(createdId));
             }} />
           </section>
         )}
@@ -557,8 +577,8 @@ export function ProjectBoard({ canEdit, author, members }: { canEdit: boolean; a
               </div>
               {projectForm === "edit" ? (
                 <>
-                  <ProjectForm project={project} busy={busy} cancel={() => setProjectForm(null)} save={(input, version) =>
-                    void save(() => api.updateProject(project.id, { ...input, version }), () => setProjectForm(null))} />
+                  <ProjectForm project={project} busy={busy} cancel={() => setProjectForm(null)} save={(input, version, files) =>
+                    void save(() => api.updateProject(project.id, { ...input, version }, files), () => setProjectForm(null))} />
                   <button className="pj-alert" type="button" disabled={busy} onClick={() => {
                     if (window.confirm(`“${project.title}” 프로젝트와 모든 업무를 삭제할까요?`)) {
                       void save(() => api.deleteProject(project.id));
@@ -572,6 +592,7 @@ export function ProjectBoard({ canEdit, author, members }: { canEdit: boolean; a
                   ))}
                 </dl>
               )}
+              {projectForm !== "edit" && <Photos projectId={project.id} photos={project.photos} />}
               <div className="pj-progress">
                 <div><strong>업무 진행률</strong><strong>{progress}%</strong></div>
                 <progress max={100} value={progress} aria-label="업무 진행률" />
@@ -585,8 +606,8 @@ export function ProjectBoard({ canEdit, author, members }: { canEdit: boolean; a
                   setTaskForm(taskForm === "new" ? null : "new")}>+ 업무 추가</button>}
               </div>
               {taskForm === "new" && (
-                <TaskForm busy={busy} cancel={() => setTaskForm(null)} save={(input) =>
-                  void save(() => api.createProjectTask(project.id, { ...input, author }), () => { setTaskForm(null); setFilter("all"); setAssignee(""); })} />
+                <TaskForm projectId={project.id} busy={busy} cancel={() => setTaskForm(null)} save={(input, _version, files) =>
+                  void save(() => api.createProjectTask(project.id, { ...input, author }, files), () => { setTaskForm(null); setFilter("all"); setAssignee(""); })} />
               )}
               <div className="pj-filters">
                 <div className="pj-actions" aria-label="업무 상태 필터">

@@ -139,6 +139,7 @@ function PageTreeRow({
                 event.currentTarget.blur();
               }
             }}
+            data-save-on-blur
             onBlur={(event) => {
               if (cancelledRef.current) {
                 cancelledRef.current = false;
@@ -722,6 +723,7 @@ export function Sidebar({
                       event.currentTarget.blur();
                     }
                   }}
+                  data-save-on-blur
                   onBlur={(event) => void commitCategoryRename(category, event.currentTarget.value)}
                 />
               </div>

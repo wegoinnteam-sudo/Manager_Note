@@ -193,17 +193,6 @@ export function PageView({
 
   useImperativeHandle(saveBeforeCloseRef, () => saveNow, [saveNow]);
 
-  useEffect(() => {
-    if (!canEdit || !page) return;
-    const saveImmediately = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "s") return;
-      event.preventDefault();
-      saveNow();
-    };
-    window.addEventListener("keydown", saveImmediately);
-    return () => window.removeEventListener("keydown", saveImmediately);
-  }, [canEdit, page, saveNow]);
-
   // Flush any still-debouncing title/content save the moment this page is
   // left (switching pages remounts PageView via its `key` prop, and closing
   // the peek panel unmounts it too) so a pending edit isn't silently

@@ -125,7 +125,7 @@ function HandoverAckRosterSection() {
   };
 
   return (
-    <div className="section">
+    <div data-save-scope className="section">
       <div className="section__title">인수인계 "All" 담당자 이름</div>
       <p style={{ fontSize: 12, color: "var(--color-text-muted)", margin: "0 0 8px" }}>
         인수인계판에서 구분을 "All"로 선택했을 때 표시되는 4명의 확인 체크박스 이름입니다.
@@ -145,7 +145,7 @@ function HandoverAckRosterSection() {
           ))}
           <button
             type="button"
-            onClick={save}
+            data-save-shortcut="focused" onClick={save}
             disabled={saving}
             style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid var(--color-border)", background: "var(--color-surface)", cursor: "pointer" }}
           >
@@ -180,7 +180,7 @@ function MyNameSection({ guestName, onChangeGuestName }: { guestName: string; on
   };
 
   return (
-    <div className="section">
+    <div data-save-scope className="section">
       <div className="section__title">내 이름</div>
       <p style={{ fontSize: 12, color: "var(--color-text-muted)", margin: "0 0 8px" }}>
         처음 접속할 때 입력한 이름입니다. 인수인계 작성, 댓글, 캘린더 등에서 이 이름으로 활동합니다 (이 기기에만 저장됨).
@@ -197,7 +197,7 @@ function MyNameSection({ guestName, onChangeGuestName }: { guestName: string; on
         />
         <button
           type="button"
-          onClick={save}
+          data-save-shortcut="focused" onClick={save}
           disabled={!value.trim() || value.trim() === guestName}
           style={{ padding: "6px 14px", borderRadius: 6, border: "1px solid var(--color-border)", background: "var(--color-surface)", cursor: "pointer" }}
         >

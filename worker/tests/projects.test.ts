@@ -1,11 +1,18 @@
 import { Hono } from "hono";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { Project, ProjectDetail } from "../../shared/projects";
 import { PUBLIC_EDITOR_USER_ID } from "../db/users";
 import { AppError } from "../lib/errors";
 import { projectsRoute } from "../routes/projects";
 import type { AppBindings, Env } from "../types";
 import { createTestDb, type FakeD1 } from "./helpers/fakeD1";
+
+vi.mock("../drive/folders", () => ({ getTeamFolderIds: async () => ({ Attachments: "folder" }) }));
+vi.mock("../drive/client", () => ({
+  uploadFileStreaming: async () => ({ id: "private-drive-id" }),
+  deleteFilePermanently: vi.fn(),
+  getFileMediaStream: async () => new Response("sample"),
+}));
 
 it("shares ordered project tasks, records automatic completion, and rejects stale or out-of-team edits", async () => {
   const db: FakeD1 = createTestDb();
@@ -67,6 +74,27 @@ it("shares ordered project tasks, records automatic completion, and rejects stal
   expect(current.updates).toHaveLength(1);
   expect((await request(`${taskPath}/comments`, "POST", { author: "Justin", body: "재점검 예정" })).status).toBe(204);
   expect((await detail()).updates).toHaveLength(2);
+
+  const attach = async (url: string, fields: object, target: string) => {
+    const body = new FormData();
+    body.set("fields", JSON.stringify(fields));
+    body.append(target, new File(["sample"], "객실.png", { type: "image/png" }));
+    return app.request("/projects" + url, { method: "PATCH", body }, env);
+  };
+  expect((await attach(path, current.project, "main")).status).toBe(204);
+  const changes = { ...current.tasks[1], author: "Jane" };
+  expect((await attach(taskPath, changes, first.subtasks[0].id)).status).toBe(204);
+  expect((await attach(taskPath, changes, "main")).status).toBe(409);
+  current = await detail();
+  expect(JSON.stringify(current)).not.toContain("private-drive-id");
+  expect(current.project.photos).toMatchObject([{ target: "main", name: "객실.png" }]);
+  const photo = current.tasks[1].photos![0];
+  expect(photo.target).toBe(first.subtasks[0].id);
+  const image = path + "/attachments/" + photo.id + "?task=" + first.id;
+  expect((await request(image, "GET", undefined, "other")).status).toBe(404);
+  expect(await (await request(image)).text()).toBe("sample");
+  expect((await request(taskPath, "PATCH", { ...current.tasks[1], author: "Jane" })).status).toBe(204);
+  expect((await detail()).tasks[1].photos).toEqual([photo]);
 
   expect((await request(path, "DELETE")).status).toBe(204);
   expect((await request(path)).status).toBe(404);

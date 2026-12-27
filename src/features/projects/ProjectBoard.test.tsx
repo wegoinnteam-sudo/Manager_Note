@@ -141,3 +141,38 @@ it("includes partial checklist completion in project progress and moves checked 
   expect(progress).toHaveAttribute("value", "67");
   expect(taskTitles()).toEqual([other.title, previous.title, task.title]);
 });
+
+it("attaches selected images to the new subtask when editing a task", async () => {
+  const project: Project = {
+    id: crypto.randomUUID(), title: "객실", owner: "Jane", dueDate: "", goal: "", expected: "",
+    handover: "", verification: "", outcome: "", status: "active", version: 1,
+  };
+  const task: ProjectTask = {
+    id: crypto.randomUUID(), title: "청소", assignee: "Jane", dueDate: "", priority: "normal",
+    status: "todo", handover: "", verification: "", version: 1, completedBy: null, completedAt: null, subtasks: [],
+  };
+  vi.spyOn(api, "listProjects").mockResolvedValue([project]);
+  vi.spyOn(api, "listHandoverAckRoster").mockResolvedValue({ names: [] });
+  vi.spyOn(api, "getProject").mockResolvedValue({ project, tasks: [task], updates: [] });
+  const save = vi.spyOn(api, "updateProjectTask").mockResolvedValue();
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL() { return "blob:preview"; }
+    static revokeObjectURL() {}
+  });
+  try {
+    window.history.replaceState({}, "", "/project?id=" + project.id);
+    render(<ProjectBoard canEdit author="Daniel" members={[]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "수정" }));
+    fireEvent.click(screen.getByText("+ 하위 업무"));
+    fireEvent.change(screen.getByLabelText("하위 업무 1"), { target: { value: "창문" } });
+    const file = new File(["photo"], "창문.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("하위 업무 1 사진 첨부"), { target: { files: [file] } });
+    expect(screen.getByAltText("창문.png")).toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("업무 저장"));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    const [, , input, files] = save.mock.calls[0];
+    expect(files?.[input.subtasks[0].id]).toEqual([file]);
+    await waitFor(() => expect(screen.queryByAltText("창문.png")).toBeNull());
+  } finally { vi.unstubAllGlobals(); }
+});

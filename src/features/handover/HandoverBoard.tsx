@@ -580,7 +580,7 @@ export function HandoverBoard({
                 <button type="button" className="hb-secondary-button" onClick={() => setComposeOpen(false)}>
                   취소
                 </button>
-                <button type="submit" className="hb-primary-button" disabled={submitting}>
+                <button data-save-shortcut="save" type="submit" className="hb-primary-button" disabled={submitting}>
                   {submitting ? "등록 중…" : "등록하기"}
                 </button>
               </div>
@@ -767,7 +767,7 @@ export function HandoverBoard({
                                 <button type="button" className="hb-secondary-button" onClick={cancelEdit}>
                                   취소
                                 </button>
-                                <button type="button" className="hb-primary-button" disabled={savingEdit} onClick={() => saveEdit(notice)}>
+                                <button type="button" className="hb-primary-button" disabled={savingEdit} data-save-shortcut="save" onClick={() => saveEdit(notice)}>
                                   {savingEdit ? "저장 중…" : "저장"}
                                 </button>
                               </div>

@@ -427,6 +427,7 @@ export function DatabaseView({
             autoFocus
             value={nameDraft}
             onChange={(e) => setNameDraft(e.target.value)}
+            data-save-on-blur
             onBlur={commitName}
             onKeyDown={(e) => {
               if (e.key === "Enter") commitName();
@@ -788,7 +789,7 @@ function DatabaseTemplateEditor({
       </label>
       <div className="db-template-editor__actions">
         <button type="button" onClick={onCancel}>취소</button>
-        <button type="button" className="db-template-editor__save" onClick={onSave}>저장</button>
+        <button type="button" data-save-shortcut="save" className="db-template-editor__save" onClick={onSave}>저장</button>
       </div>
     </div>
   );
@@ -982,6 +983,7 @@ function EditableTextCell({
       disabled={disabled}
       placeholder={placeholder}
       onChange={(event) => setDraft(event.target.value)}
+      data-save-on-blur
       onBlur={commit}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();

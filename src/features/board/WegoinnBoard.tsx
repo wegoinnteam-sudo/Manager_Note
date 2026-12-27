@@ -466,7 +466,7 @@ export function WegoinnBoard({
       <WegoinnAiPanel open={aiOpen} />
 
       {addingCategory && (
-        <div className="wdb-category-create" role="dialog" aria-label="DB 대분류 추가">
+        <div data-save-scope className="wdb-category-create" role="dialog" aria-label="DB 대분류 추가">
           <strong>새 DB 대분류</strong>
           <input
             autoFocus
@@ -480,7 +480,7 @@ export function WegoinnBoard({
             }}
           />
           <input type="color" aria-label="대분류 색상" value={newCategoryColor} onChange={(event) => setNewCategoryColor(event.target.value)} />
-          <button type="button" disabled={!newCategoryName.trim() || categoryBusy} onClick={() => void createCategory()}>
+          <button type="button" disabled={!newCategoryName.trim() || categoryBusy} data-save-shortcut="save" onClick={() => void createCategory()}>
             {categoryBusy ? "추가 중…" : "추가"}
           </button>
           <button type="button" onClick={() => setAddingCategory(false)}>취소</button>
