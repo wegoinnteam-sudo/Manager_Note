@@ -371,19 +371,21 @@ export function Sidebar({
     setSelectedPageIds((current) => new Set([...current].filter((id) => validIds.has(id))));
   }, [pages]);
 
-  // F2 also works on the category under the mouse, without clicking it first
-  // (a click would fold it). Focused rows handle the key themselves.
+  // F2 renames the category under the mouse, without clicking it first (a
+  // click would fold it). Pointing at it wins over wherever the focus was left
+  // — an open page's editor, the search box, a page row that has its own F2 —
+  // hence the capture phase. Focused rows handle the key themselves.
   useEffect(() => {
     if (!canReorder) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "F2" || event.defaultPrevented || !hoveredCategoryRef.current) return;
-      if (document.activeElement?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return;
+      if (event.key !== "F2" || !hoveredCategoryRef.current) return;
       event.preventDefault();
+      event.stopPropagation();
       setEditingCategoryKey(hoveredCategoryRef.current);
       hoveredCategoryRef.current = null;
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [canReorder]);
 
   const openOrSelectPage = useCallback(

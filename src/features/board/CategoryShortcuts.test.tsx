@@ -135,3 +135,17 @@ it("renames a sidebar category with F2, whether focused or just hovered", async 
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "카테고리 이름" })).toBeNull());
   expect(rename).toHaveBeenCalledTimes(1);
 });
+
+it("renames the hovered category even while the focus is in a text field or on a page row", () => {
+  const { sidebarRow } = setup();
+  fireEvent.click(sidebarRow());
+  const pageRow = document.querySelector<HTMLElement>("[data-page-id='p']")!;
+  for (const focused of [screen.getByPlaceholderText("페이지 검색"), pageRow]) {
+    focused.focus();
+    fireEvent.mouseEnter(sidebarRow());
+    fireEvent.keyDown(focused, { key: "F2" });
+    const input = screen.getByRole("textbox", { name: "카테고리 이름" });
+    expect(pageRow.querySelector("input")).toBeNull();
+    fireEvent.keyDown(input, { key: "Escape" });
+  }
+});
