@@ -3,6 +3,7 @@ import type { HandoverNoticeDTO, PageCategoryDTO, PageDetailDTO, PageSummaryDTO,
 import { buildPageTree, type PageTreeNode } from "@/hooks/usePages";
 import type { PresenceUser } from "@/hooks/usePresence";
 import type { ThemePreference } from "@/hooks/useTheme";
+import { EditCountBadge } from "@/components/EditCountBadge";
 import { api } from "@/lib/api";
 import { defaultAuthorColor } from "@/lib/authorColors";
 import { CANCELLATION_PATH } from "@/features/cancellations/cancellationUtils";
@@ -217,6 +218,7 @@ export function Sidebar({
   teamName,
   pages,
   categories,
+  editCounts,
   handoverNotices,
   activePageId,
   onOpenPage,
@@ -239,6 +241,7 @@ export function Sidebar({
   user: UserDTO;
   pages: PageSummaryDTO[];
   categories: PageCategoryDTO[];
+  editCounts: Map<string, number>;
   handoverNotices: HandoverNoticeDTO[];
   activePageId: string | null;
   onOpenPage: (id: string) => void;
@@ -648,10 +651,10 @@ export function Sidebar({
             <button
               type="button"
               className="page-tree__category-row"
+              aria-expanded={expandedCategories.has(category.key)}
               onClick={() =>
                 setExpandedCategories((current) => {
                   const next = new Set(current);
-              aria-expanded={expandedCategories.has(category.key)}
                   if (next.has(category.key)) next.delete(category.key);
                   else next.add(category.key);
                   return next;
@@ -662,6 +665,7 @@ export function Sidebar({
               <span className="page-tree__category-dot" style={{ background: category.color }} />
               <strong>{category.label}</strong>
               <span className="page-tree__category-count">{nodes.length}</span>
+              <EditCountBadge count={editCounts.get(category.key) ?? 0} />
             </button>
             {expandedCategories.has(category.key) &&
               nodes.map((node) => (

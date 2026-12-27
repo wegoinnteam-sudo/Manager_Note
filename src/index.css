@@ -4296,7 +4296,8 @@ button.breadcrumb-block__item:hover {
   justify-content: space-between;
 }
 
-.sidebar__handover-badge {
+.sidebar__handover-badge,
+.edit-count-badge {
   flex-shrink: 0;
   min-width: 20px;
   height: 20px;

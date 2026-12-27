@@ -8,7 +8,9 @@ import {
 } from "@shared/types";
 import { api } from "@/lib/api";
 import { memberName } from "@/hooks/useTeamMembers";
-import { useActivityFeed } from "@/hooks/useActivityFeed";
+import type { useActivityFeed } from "@/hooks/useActivityFeed";
+import { EditCountBadge } from "@/components/EditCountBadge";
+import { UNCATEGORIZED_KEY, resolvePageCategory } from "@/lib/activityCategories";
 import { STATUS_LABELS } from "@/features/status/Status";
 import { WegoinnAiPanel } from "@/features/ai/WegoinnAiPanel";
 import { canManageSchedule, todayKey } from "@/features/pages/DatabaseView";
@@ -87,6 +89,8 @@ export function WegoinnBoard({
   onPagesChanged,
   onNavigate,
   guestName,
+  activityFeed,
+  editCounts,
 }: {
   pages: PageSummaryDTO[];
   members: TeamMemberDTO[];
@@ -99,6 +103,8 @@ export function WegoinnBoard({
   onPagesChanged: () => Promise<void> | void;
   onNavigate: (path: string) => void;
   guestName: string;
+  activityFeed: ReturnType<typeof useActivityFeed>;
+  editCounts: Map<string, number>;
 }) {
   const initial = useMemo(readQueryParams, []);
   const [view, setView] = useState<ViewMode>(initial.view);
@@ -120,7 +126,7 @@ export function WegoinnBoard({
   const [draggedCategoryKey, setDraggedCategoryKey] = useState<string | null>(null);
   const [dragOverCategoryKey, setDragOverCategoryKey] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
-  const { items: activityItems, ack: ackActivityItem, ackAll: ackAllActivity } = useActivityFeed(guestName);
+  const { items: activityItems, ack: ackActivityItem, ackAll: ackAllActivity } = activityFeed;
   // Activity feed rows for a calendar schedule open the same edit board as
   // clicking that schedule on the calendar itself, instead of peeking the
   // full page — schedules are pages that carry an endDate (only ScheduleModal
@@ -549,6 +555,7 @@ export function WegoinnBoard({
                 <span className="wdb-board__col-dot" style={{ background: col.color }} />
                 {col.label}
                 <span className="wdb-board__col-count">{col.items.length}</span>
+                <EditCountBadge count={editCounts.get(col.key ?? UNCATEGORIZED_KEY) ?? 0} />
                 {canEdit && col.key !== null && (
                   <button
                     type="button"
@@ -829,8 +836,9 @@ function ActivityFeedBar({
           </p>
         )}
         {visibleItems.map(({ item, page }) => {
-          const categoryDef = categories.find((c) => c.key === page?.category);
-          const categoryLabel = categoryDef?.label ?? (page?.category ? page.category : UNCATEGORIZED_LABEL);
+          const category = page ? resolvePageCategory(page, activePages) : null;
+          const categoryDef = categories.find((c) => c.key === category);
+          const categoryLabel = categoryDef?.label ?? (category || UNCATEGORIZED_LABEL);
           const categoryColor = categoryDef?.color ?? UNCATEGORIZED_COLOR;
           return (
             <div key={item.id} className="wdb-activity-bar__row">
