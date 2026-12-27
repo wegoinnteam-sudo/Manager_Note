@@ -303,6 +303,8 @@ function AppShell({ user, identity, onChangeGuestName }: { user: UserDTO; identi
           pendingEdits={pendingEdits}
           handoverNotices={handoverNotices}
           activePageId={activePageId}
+          path={path}
+          onCategoriesChanged={refreshCategories}
           onOpenPage={openPage}
           onCreatePage={createPage}
           canReorder={canEdit}

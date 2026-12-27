@@ -1,5 +1,5 @@
 import type { Env } from "../types";
-import type { PageCategoryDTO } from "../../shared/types";
+import { CATEGORY_SHORTCUTS, type CategoryShortcut, type PageCategoryDTO } from "../../shared/types";
 import { newId } from "../lib/ids";
 
 const DEFAULTS = [
@@ -22,13 +22,28 @@ async function ensureDefaults(db: Env["DB"], teamId: string) {
   );
 }
 
+function parseShortcuts(json: string): CategoryShortcut[] {
+  try {
+    const value: unknown = JSON.parse(json);
+    return Array.isArray(value) ? CATEGORY_SHORTCUTS.filter((shortcut) => value.includes(shortcut)) : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function listPageCategories(db: Env["DB"], teamId: string): Promise<PageCategoryDTO[]> {
   await ensureDefaults(db, teamId);
   const { results } = await db
-    .prepare("SELECT key, label, color, order_key FROM page_categories WHERE team_id = ?1 ORDER BY order_key, created_at")
+    .prepare("SELECT key, label, color, order_key, shortcuts FROM page_categories WHERE team_id = ?1 ORDER BY order_key, created_at")
     .bind(teamId)
-    .all<{ key: string; label: string; color: string; order_key: number }>();
-  return (results ?? []).map((row) => ({ key: row.key, label: row.label, color: row.color, orderKey: row.order_key }));
+    .all<{ key: string; label: string; color: string; order_key: number; shortcuts: string }>();
+  return (results ?? []).map((row) => ({
+    key: row.key,
+    label: row.label,
+    color: row.color,
+    orderKey: row.order_key,
+    shortcuts: parseShortcuts(row.shortcuts),
+  }));
 }
 
 export async function createPageCategory(
@@ -48,7 +63,21 @@ export async function createPageCategory(
     .prepare("INSERT INTO page_categories (key, team_id, label, color, order_key) VALUES (?1, ?2, ?3, ?4, ?5)")
     .bind(key, teamId, label, color, orderKey)
     .run();
-  return { key, label, color, orderKey };
+  return { key, label, color, orderKey, shortcuts: [] };
+}
+
+/** Returns false if the category doesn't exist, so the route can 404. */
+export async function setPageCategoryShortcuts(
+  db: Env["DB"],
+  teamId: string,
+  key: string,
+  shortcuts: CategoryShortcut[],
+): Promise<boolean> {
+  const row = await db
+    .prepare("UPDATE page_categories SET shortcuts = ?1 WHERE team_id = ?2 AND key = ?3 RETURNING key")
+    .bind(JSON.stringify([...new Set(shortcuts)]), teamId, key)
+    .first<{ key: string }>();
+  return row !== null;
 }
 
 // Removing a category never deletes pages — anything filed under it just

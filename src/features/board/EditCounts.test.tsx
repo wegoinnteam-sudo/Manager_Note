@@ -11,8 +11,8 @@ import { WegoinnBoard } from "./WegoinnBoard";
 afterEach(() => vi.restoreAllMocks());
 
 const categories: PageCategoryDTO[] = [
-  { key: "reception", label: "Reception", color: "#2563eb", orderKey: 0 },
-  { key: "cleaning", label: "Cleaning", color: "#16a34a", orderKey: 1 },
+  { key: "reception", label: "Reception", color: "#2563eb", orderKey: 0, shortcuts: [] },
+  { key: "cleaning", label: "Cleaning", color: "#16a34a", orderKey: 1, shortcuts: [] },
 ];
 
 const page = (id: string, category: string | null, parentId: string | null = null) =>
@@ -34,7 +34,7 @@ function Harness({ pages: current = pages, refresh = noRefresh }: { pages?: Page
   return (
     <>
     <Sidebar
-      teamName="Team" user={user} pages={current} categories={categories} pendingEdits={pendingEdits} handoverNotices={[]} activePageId={null}
+      teamName="Team" user={user} pages={current} categories={categories} pendingEdits={pendingEdits} handoverNotices={[]} activePageId={null} path="/db" onCategoriesChanged={() => {}}
       onOpenPage={() => {}} onCreatePage={() => {}} canReorder={false} onReorderPage={() => {}} onNavigate={() => {}} onSearch={() => {}}
       presenceUsers={[]} onPagesChanged={() => {}} members={[]} guestName="Viewer" guestColors={{}} onGuestColorChanged={() => {}}
       theme="light" onThemeChange={() => {}}

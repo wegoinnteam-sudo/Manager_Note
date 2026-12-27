@@ -3,6 +3,8 @@ import type { HandoverNoticeDTO, PageCategoryDTO, PageDetailDTO, PageSummaryDTO,
 import { buildPageTree, type PageTreeNode } from "@/hooks/usePages";
 import type { PresenceUser } from "@/hooks/usePresence";
 import type { ThemePreference } from "@/hooks/useTheme";
+import { CategoryMenu, type CategoryMenuState } from "@/components/CategoryMenu";
+import { SHORTCUT_TARGETS } from "@/lib/categoryShortcuts";
 import { EditCountBadge, EditDot } from "@/components/EditCountBadge";
 import type { PendingEdits } from "@/lib/activityCategories";
 import { api } from "@/lib/api";
@@ -227,6 +229,8 @@ export function Sidebar({
   pendingEdits,
   handoverNotices,
   activePageId,
+  path,
+  onCategoriesChanged,
   onOpenPage,
   onCreatePage,
   canReorder,
@@ -250,6 +254,8 @@ export function Sidebar({
   pendingEdits: PendingEdits;
   handoverNotices: HandoverNoticeDTO[];
   activePageId: string | null;
+  path: string;
+  onCategoriesChanged: () => Promise<void> | void;
   onOpenPage: (id: string) => void;
   onCreatePage: () => void;
   canReorder: boolean;
@@ -277,6 +283,8 @@ export function Sidebar({
   const [wikiIds, setWikiIds] = useState<string[]>(() => readStoredIds(WIKI_KEY));
   const [handoverLastSeen, setHandoverLastSeen] = useState(() => localStorage.getItem(HANDOVER_SEEN_KEY) ?? "");
   const [contextMenu, setContextMenu] = useState<{ page: PageSummaryDTO; x: number; y: number } | null>(null);
+  const [categoryMenu, setCategoryMenu] = useState<CategoryMenuState | null>(null);
+  const closeCategoryMenu = useCallback(() => setCategoryMenu(null), []);
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const [sidePreview, setSidePreview] = useState<PageDetailDTO | null>(null);
@@ -314,10 +322,19 @@ export function Sidebar({
     [handoverNotices, handoverLastSeen],
   );
 
-  const openHandover = () => {
+  const markHandoverSeen = useCallback(() => {
     const now = new Date().toISOString();
     localStorage.setItem(HANDOVER_SEEN_KEY, now);
     setHandoverLastSeen(now);
+  }, []);
+
+  // The board can also be reached through a category shortcut.
+  useEffect(() => {
+    if (path === "/handover") markHandoverSeen();
+  }, [path, markHandoverSeen]);
+
+  const openHandover = () => {
+    markHandoverSeen();
     onNavigate("/handover");
   };
 
@@ -658,6 +675,11 @@ export function Sidebar({
               type="button"
               className="page-tree__category-row"
               aria-expanded={expandedCategories.has(category.key)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setContextMenu(null);
+                setCategoryMenu({ category, label: category.label, x: event.clientX, y: event.clientY });
+              }}
               onClick={() =>
                 setExpandedCategories((current) => {
                   const next = new Set(current);
@@ -673,6 +695,17 @@ export function Sidebar({
               <span className="page-tree__category-count">{nodes.length}</span>
               <EditCountBadge count={pendingEdits.byCategory.get(category.key) ?? 0} />
             </button>
+            {expandedCategories.has(category.key) &&
+              category.shortcuts.map((shortcut) => (
+                <button
+                  key={shortcut}
+                  type="button"
+                  className="page-tree__shortcut"
+                  onClick={() => onNavigate(SHORTCUT_TARGETS[shortcut].path)}
+                >
+                  {SHORTCUT_TARGETS[shortcut].icon} {SHORTCUT_TARGETS[shortcut].label} ↗
+                </button>
+              ))}
             {expandedCategories.has(category.key) &&
               nodes.map((node) => (
                 <PageTreeRow
@@ -698,6 +731,7 @@ export function Sidebar({
                   onContextMenu={(event, page) => {
                     event.preventDefault();
                     setMoving(false);
+                    setCategoryMenu(null);
                     setContextMenu({ page, x: event.clientX, y: event.clientY });
                   }}
                   editingPageId={editingPageId}
@@ -748,6 +782,16 @@ export function Sidebar({
           ⚙ 설정
         </button>
       </div>
+
+      {categoryMenu && (
+        <CategoryMenu
+          menu={categoryMenu}
+          canEdit={canReorder}
+          onNavigate={onNavigate}
+          onCategoriesChanged={onCategoriesChanged}
+          onClose={closeCategoryMenu}
+        />
+      )}
 
       {contextMenu && (
         <div

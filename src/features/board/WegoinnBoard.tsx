@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
 import type { ActivityFeedItemDTO, PageCategory, PageCategoryDTO, PageSummaryDTO, TeamMemberDTO, UserDTO } from "@shared/types";
 import {
   DEFAULT_TAG_COLOR,
@@ -9,6 +9,8 @@ import {
 import { api } from "@/lib/api";
 import { memberName } from "@/hooks/useTeamMembers";
 import type { useActivityFeed } from "@/hooks/useActivityFeed";
+import { CategoryMenu, type CategoryMenuState } from "@/components/CategoryMenu";
+import { SHORTCUT_TARGETS } from "@/lib/categoryShortcuts";
 import { EditCountBadge, EditDot } from "@/components/EditCountBadge";
 import { UNCATEGORIZED_KEY, resolvePageCategory, type PendingEdits } from "@/lib/activityCategories";
 import { STATUS_LABELS } from "@/features/status/Status";
@@ -122,6 +124,8 @@ export function WegoinnBoard({
   const [draggedCategoryKey, setDraggedCategoryKey] = useState<string | null>(null);
   const [dragOverCategoryKey, setDragOverCategoryKey] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  const [categoryMenu, setCategoryMenu] = useState<CategoryMenuState | null>(null);
+  const closeCategoryMenu = useCallback(() => setCategoryMenu(null), []);
   const { items: activityItems, ack: ackActivityItem, ackAll: ackAllActivity } = activityFeed;
   // Activity feed rows for a calendar schedule open the same edit board as
   // clicking that schedule on the calendar itself, instead of peeking the
@@ -470,6 +474,15 @@ export function WegoinnBoard({
             <div
               key={col.key ?? "none"}
               className="wdb-board__col"
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setCategoryMenu({
+                  category: categories.find((category) => category.key === col.key) ?? null,
+                  label: col.label,
+                  x: event.clientX,
+                  y: event.clientY,
+                });
+              }}
               onDragOver={(event: DragEvent) => {
                 if (draggedId) event.preventDefault();
               }}
@@ -483,7 +496,7 @@ export function WegoinnBoard({
             >
               <div
                 className={
-                  dragOverCategoryKey === col.key ? "wdb-board__col-title wdb-board__col-title--drop" : "wdb-board__col-title"
+                  col.key !== null && dragOverCategoryKey === col.key ? "wdb-board__col-title wdb-board__col-title--drop" : "wdb-board__col-title"
                 }
                 draggable={canEdit && col.key !== null}
                 onDragStart={(event: DragEvent) => {
@@ -528,6 +541,17 @@ export function WegoinnBoard({
                   </button>
                 )}
               </div>
+              {categories.find((category) => category.key === col.key)?.shortcuts.map((shortcut) => (
+                <button
+                  key={shortcut}
+                  type="button"
+                  className="wdb-card wdb-card--shortcut"
+                  onClick={() => onNavigate(SHORTCUT_TARGETS[shortcut].path)}
+                >
+                  <span>{SHORTCUT_TARGETS[shortcut].icon} {SHORTCUT_TARGETS[shortcut].label}</span>
+                  <span aria-hidden="true">↗</span>
+                </button>
+              ))}
               {col.items.map((page) => (
                 <div
                   key={page.id}
@@ -631,6 +655,15 @@ export function WegoinnBoard({
         </div>
       )}
     </div>
+    {categoryMenu && (
+      <CategoryMenu
+        menu={categoryMenu}
+        canEdit={canEdit}
+        onNavigate={onNavigate}
+        onCategoriesChanged={onCategoriesChanged}
+        onClose={closeCategoryMenu}
+      />
+    )}
     <ActivityFeedBar
       key={guestName}
       guestName={guestName}

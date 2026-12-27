@@ -552,6 +552,23 @@ code {
   background: var(--color-surface-hover);
 }
 
+.page-tree__shortcut {
+  display: block;
+  width: 100%;
+  padding: 4px 8px 4px 40px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.page-tree__shortcut:hover {
+  background: var(--color-surface-hover);
+}
+
 .page-tree__category-dot {
   width: 8px;
   height: 8px;
@@ -4720,6 +4737,17 @@ button.breadcrumb-block__item:hover {
 
 .wdb-card:hover {
   border-color: var(--color-accent);
+}
+
+.wdb-card--shortcut {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
 }
 
 .wdb-card--dragging {

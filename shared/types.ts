@@ -16,7 +16,12 @@ export interface PageCategoryDTO {
   label: string;
   color: string;
   orderKey: number;
+  shortcuts: CategoryShortcut[];
 }
+
+// Other screens that can be pinned to a category as a one-click shortcut.
+export const CATEGORY_SHORTCUTS = ["handover", "project", "cancellations"] as const;
+export type CategoryShortcut = (typeof CATEGORY_SHORTCUTS)[number];
 
 // Column order on the "Wegoinn DB" board — matches the team's real Notion
 // board layout (Reception, Cleaning, 운영(기타), Wegoinn 2.0, Marketing).
