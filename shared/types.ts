@@ -26,6 +26,16 @@ export interface PageCategoryDTO {
 export const CATEGORY_SHORTCUTS = ["handover", "project", "cancellations"] as const;
 export type CategoryShortcut = (typeof CATEGORY_SHORTCUTS)[number];
 
+// Fixed sidebar menus whose display name the team can change.
+export const MENU_KEYS = ["db", ...CATEGORY_SHORTCUTS] as const;
+export type MenuKey = (typeof MENU_KEYS)[number];
+export const DEFAULT_MENU_LABELS: Record<MenuKey, string> = {
+  db: "Wegoinn DB",
+  handover: "인수인계",
+  project: "프로젝트",
+  cancellations: "취소확인",
+};
+
 // Column order on the "Wegoinn DB" board — matches the team's real Notion
 // board layout (Reception, Cleaning, 운영(기타), Wegoinn 2.0, Marketing).
 export const PAGE_CATEGORIES: PageCategory[] = ["reception", "cleaning", "operations", "wegoinn2", "marketing"];

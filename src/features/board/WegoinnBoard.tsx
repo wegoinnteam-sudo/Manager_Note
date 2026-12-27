@@ -6,6 +6,7 @@ import {
   UNCATEGORIZED_COLOR,
   UNCATEGORIZED_LABEL,
 } from "@shared/types";
+import { useMenuLabels } from "@/hooks/useMenuLabels";
 import { api } from "@/lib/api";
 import { memberName } from "@/hooks/useTeamMembers";
 import type { useActivityFeed } from "@/hooks/useActivityFeed";
@@ -109,6 +110,7 @@ export function WegoinnBoard({
   pendingEdits: PendingEdits;
 }) {
   const initial = useMemo(readQueryParams, []);
+  const { labels: menuLabels } = useMenuLabels();
   const [view, setView] = useState<ViewMode>(initial.view);
   const [query, setQuery] = useState(initial.q);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(initial.category);
@@ -614,7 +616,7 @@ export function WegoinnBoard({
                         if (event.key === "Enter") onNavigate(SHORTCUT_TARGETS[shortcut].path);
                       }}
                     >
-                      <span>{SHORTCUT_TARGETS[shortcut].icon} {SHORTCUT_TARGETS[shortcut].label}</span>
+                      <span>{SHORTCUT_TARGETS[shortcut].icon} {menuLabels[shortcut]}</span>
                       <span aria-hidden="true">↗</span>
                     </div>
                   );

@@ -18,6 +18,7 @@ import type {
   PageCategoryDTO,
   ActivityFeedItemDTO,
   CategoryShortcut,
+  MenuKey,
   HandoverCategory,
   HandoverNoticeDTO,
   HandoverPhotoDTO,
@@ -140,6 +141,9 @@ export const api = {
   createPageCategory: (label: string, color: string) =>
     request<PageCategoryDTO>("/api/page-categories", { method: "POST", body: JSON.stringify({ label, color }) }),
   deletePageCategory: (key: string) => request<{ ok: true }>(`/api/page-categories/${encodeURIComponent(key)}`, { method: "DELETE" }),
+  listMenuLabels: () => request<{ labels: Partial<Record<MenuKey, string>> }>("/api/menu-labels"),
+  setMenuLabel: (key: MenuKey, label: string | null) =>
+    request<{ ok: true }>(`/api/menu-labels/${key}`, { method: "PUT", body: JSON.stringify({ label }) }),
   renamePageCategory: (key: string, label: string) =>
     request<{ ok: true }>(`/api/page-categories/${encodeURIComponent(key)}`, { method: "PATCH", body: JSON.stringify({ label }) }),
   setPageCategoryShortcuts: (key: string, shortcuts: CategoryShortcut[], order: PageCategoryDTO["shortcutOrder"]) =>

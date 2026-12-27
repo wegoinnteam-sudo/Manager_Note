@@ -12,6 +12,7 @@ import { usePresence } from "@/hooks/usePresence";
 import { useTheme } from "@/hooks/useTheme";
 import { useDisplaySettings } from "@/hooks/useDisplaySettings";
 import { usePageCategories } from "@/hooks/usePageCategories";
+import { MenuLabelsContext, useMenuLabelsState } from "@/hooks/useMenuLabels";
 import { useHandoverNotices } from "@/hooks/useHandoverNotices";
 import { useActivityFeed, useRefreshPagesOnActivity } from "@/hooks/useActivityFeed";
 import { api } from "@/lib/api";
@@ -40,6 +41,7 @@ function AppShell({ user, identity, onChangeGuestName }: { user: UserDTO; identi
   const { preference: theme, setTheme } = useTheme();
   const displaySettings = useDisplaySettings();
   const { categories, refresh: refreshCategories } = usePageCategories();
+  const menuLabels = useMenuLabelsState();
   const { notices: handoverNotices, loaded: handoverLoaded, error: handoverError, refresh: refreshHandoverNotices } = useHandoverNotices();
   // One shared feed drives the board's bottom bar and the red "확인 필요"
   // marks (sidebar + board), so a "✓" clears all of them at once.
@@ -294,6 +296,7 @@ function AppShell({ user, identity, onChangeGuestName }: { user: UserDTO; identi
   }
 
   return (
+    <MenuLabelsContext.Provider value={menuLabels}>
     <div className="app-root">
       <DriveSyncBanner />
       <GlobalDropzone active={(!!activePageId || !!peekPageId) && canEdit} onFiles={(files) => dropHandlerRef.current(files)}>
@@ -387,6 +390,7 @@ function AppShell({ user, identity, onChangeGuestName }: { user: UserDTO; identi
         </div>
       </GlobalDropzone>
     </div>
+    </MenuLabelsContext.Provider>
   );
 }
 

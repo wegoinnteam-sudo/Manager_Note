@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { HandoverNoticeDTO, PageCategoryDTO, PageDetailDTO, PageSummaryDTO, TeamMemberDTO, UserDTO } from "@shared/types";
+import { DEFAULT_MENU_LABELS, MENU_KEYS, type MenuKey } from "@shared/types";
 import { buildPageTree, type PageTreeNode } from "@/hooks/usePages";
 import type { PresenceUser } from "@/hooks/usePresence";
 import type { ThemePreference } from "@/hooks/useTheme";
 import { CategoryMenu, type CategoryMenuState } from "@/components/CategoryMenu";
+import { RenameInput } from "@/components/RenameInput";
+import { useMenuLabels } from "@/hooks/useMenuLabels";
 import { SHORTCUT_TARGETS, mergeCategoryEntries } from "@/lib/categoryShortcuts";
 import { EditCountBadge, EditDot } from "@/components/EditCountBadge";
 import type { PendingEdits } from "@/lib/activityCategories";
 import { ApiClientError, api } from "@/lib/api";
 import { defaultAuthorColor } from "@/lib/authorColors";
-import { CANCELLATION_PATH } from "@/features/cancellations/cancellationUtils";
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: "light", label: "☀️ 라이트" },
@@ -53,6 +55,7 @@ function PageTreeRow({
   onContextMenu,
   editingPageId,
   onStartRename,
+  renameOnHover,
   onCommitRename,
   onCancelRename,
 }: {
@@ -74,6 +77,7 @@ function PageTreeRow({
   onContextMenu: (event: React.MouseEvent, page: PageSummaryDTO) => void;
   editingPageId: string | null;
   onStartRename: (page: PageSummaryDTO) => void;
+  renameOnHover: (startRename: () => void) => { onMouseEnter: () => void; onMouseLeave: () => void };
   onCommitRename: (page: PageSummaryDTO, title: string) => void;
   onCancelRename: () => void;
 }) {
@@ -96,6 +100,7 @@ function PageTreeRow({
           .join(" ")}
         style={{ paddingLeft: 8 + depth * 14 }}
         data-page-id={node.page.id}
+        {...renameOnHover(() => onStartRename(node.page))}
         tabIndex={0}
         onClick={(event) => onOpen(event, node.page.id)}
         onKeyDown={(event) => {
@@ -213,6 +218,7 @@ function PageTreeRow({
               onContextMenu={onContextMenu}
               editingPageId={editingPageId}
               onStartRename={onStartRename}
+              renameOnHover={renameOnHover}
               onCommitRename={onCommitRename}
               onCancelRename={onCancelRename}
             />
@@ -287,7 +293,15 @@ export function Sidebar({
   const [categoryMenu, setCategoryMenu] = useState<CategoryMenuState | null>(null);
   const closeCategoryMenu = useCallback(() => setCategoryMenu(null), []);
   const [editingCategoryKey, setEditingCategoryKey] = useState<string | null>(null);
-  const hoveredCategoryRef = useRef<string | null>(null);
+  const { labels: menuLabels, rename: renameMenu } = useMenuLabels();
+  const [editingMenuKey, setEditingMenuKey] = useState<MenuKey | null>(null);
+  const [fixedMenu, setFixedMenu] = useState<{ key: MenuKey; x: number; y: number } | null>(null);
+  // Starts renaming whatever the mouse is over; null when that isn't renamable.
+  const hoveredRenameRef = useRef<(() => void) | null>(null);
+  const renameOnHover = (startRename: () => void) => ({
+    onMouseEnter: () => { hoveredRenameRef.current = startRename; },
+    onMouseLeave: () => { hoveredRenameRef.current = null; },
+  });
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const [sidePreview, setSidePreview] = useState<PageDetailDTO | null>(null);
@@ -357,33 +371,36 @@ export function Sidebar({
   }, [presenceUsers]);
 
   useEffect(() => {
-    if (!contextMenu) return;
-    const close = () => setContextMenu(null);
+    if (!contextMenu && !fixedMenu) return;
+    const close = () => {
+      setContextMenu(null);
+      setFixedMenu(null);
+    };
     window.addEventListener("click", close);
     window.addEventListener("blur", close);
     return () => {
       window.removeEventListener("click", close);
       window.removeEventListener("blur", close);
     };
-  }, [contextMenu]);
+  }, [contextMenu, fixedMenu]);
 
   useEffect(() => {
     const validIds = new Set(pages.filter((page) => !page.isDeleted).map((page) => page.id));
     setSelectedPageIds((current) => new Set([...current].filter((id) => validIds.has(id))));
   }, [pages]);
 
-  // F2 renames the category under the mouse, without clicking it first (a
-  // click would fold it). Pointing at it wins over wherever the focus was left
+  // F2 renames the menu, category or page under the mouse, without clicking it
+  // first (a click would open or fold it). Pointing at it wins over wherever the focus was left
   // — an open page's editor, the search box, a page row that has its own F2 —
   // hence the capture phase. Focused rows handle the key themselves.
   useEffect(() => {
     if (!canReorder) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "F2" || !hoveredCategoryRef.current) return;
+      if (event.key !== "F2" || !hoveredRenameRef.current) return;
       event.preventDefault();
       event.stopPropagation();
-      setEditingCategoryKey(hoveredCategoryRef.current);
-      hoveredCategoryRef.current = null;
+      hoveredRenameRef.current();
+      hoveredRenameRef.current = null;
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
@@ -525,6 +542,20 @@ export function Sidebar({
     await onCategoriesChanged();
   };
 
+  const saveMenuLabel = async (key: MenuKey, label: string | null) => {
+    try {
+      await renameMenu(key, label);
+    } catch {
+      window.alert("이름을 바꾸지 못했습니다. 다시 시도해 주세요.");
+    }
+  };
+
+  const commitMenuRename = async (key: MenuKey, rawLabel: string) => {
+    setEditingMenuKey(null);
+    const label = rawLabel.trim();
+    if (label && label !== menuLabels[key]) await saveMenuLabel(key, label);
+  };
+
   const renamePage = async (page: PageSummaryDTO) => {
     const title = window.prompt("새 페이지 이름", page.title)?.trim();
     if (!title || title === page.title) return;
@@ -646,23 +677,47 @@ export function Sidebar({
         }}
       />
 
-      <button type="button" className="sidebar__link sidebar__link--wdb" onClick={() => onNavigate("/db")}>
-        🗂 Wegoinn DB
-      </button>
-      <button type="button" className="sidebar__link sidebar__link--handover" onClick={openHandover}>
-        <span>📋 인수인계</span>
-        {newHandoverCount > 0 && (
-          <span className="sidebar__handover-badge" title={`새로운 인수인계 ${newHandoverCount}건`}>
-            {newHandoverCount > 99 ? "99+" : newHandoverCount}
-          </span>
-        )}
-      </button>
-      <button type="button" className="sidebar__link" onClick={() => onNavigate("/project")}>
-        📁 프로젝트
-      </button>
-      <button type="button" className="sidebar__link" onClick={() => onNavigate(encodeURI(CANCELLATION_PATH))}>
-        🧾 취소확인
-      </button>
+      {MENU_KEYS.map((key) => {
+        const icon = key === "db" ? "🗂" : SHORTCUT_TARGETS[key].icon;
+        const modifier = key === "db" || key === "handover" ? ` sidebar__link--${key === "db" ? "wdb" : key}` : "";
+        if (editingMenuKey === key) {
+          return (
+            <div key={key} className="sidebar__link">
+              <span>{icon}</span>
+              <RenameInput label="메뉴 이름" initial={menuLabels[key]} onSubmit={(value) => void commitMenuRename(key, value)} />
+            </div>
+          );
+        }
+        return (
+          <button
+            key={key}
+            type="button"
+            className={`sidebar__link${modifier}`}
+            title={canReorder ? "F2: 이름 바꾸기" : undefined}
+            {...renameOnHover(() => setEditingMenuKey(key))}
+            onKeyDown={(event) => {
+              if (event.key !== "F2" || !canReorder) return;
+              event.preventDefault();
+              setEditingMenuKey(key);
+            }}
+            onContextMenu={(event) => {
+              if (!canReorder) return;
+              event.preventDefault();
+              setCategoryMenu(null);
+              setContextMenu(null);
+              setFixedMenu({ key, x: event.clientX, y: event.clientY });
+            }}
+            onClick={() => (key === "handover" ? openHandover() : onNavigate(key === "db" ? "/db" : SHORTCUT_TARGETS[key].path))}
+          >
+            <span>{icon} {menuLabels[key]}</span>
+            {key === "handover" && newHandoverCount > 0 && (
+              <span className="sidebar__handover-badge" title={`새로운 인수인계 ${newHandoverCount}건`}>
+                {newHandoverCount > 99 ? "99+" : newHandoverCount}
+              </span>
+            )}
+          </button>
+        );
+      })}
 
       <button type="button" className="sidebar__new-page" onClick={onCreatePage}>
         + 새 페이지
@@ -706,26 +761,7 @@ export function Sidebar({
             {editingCategoryKey === category.key ? (
               <div className="page-tree__category-row page-tree__category-row--editing">
                 <span className="page-tree__category-dot" style={{ background: category.color }} />
-                <input
-                  className="page-tree__title-input"
-                  aria-label="카테고리 이름"
-                  autoFocus
-                  maxLength={60}
-                  defaultValue={category.label}
-                  onFocus={(event) => event.currentTarget.select()}
-                  onKeyDown={(event) => {
-                    event.stopPropagation();
-                    // Enter/Escape first belong to the Korean IME while composing.
-                    if (event.nativeEvent.isComposing) return;
-                    if (event.key === "Enter") event.currentTarget.blur();
-                    else if (event.key === "Escape") {
-                      event.currentTarget.value = category.label;
-                      event.currentTarget.blur();
-                    }
-                  }}
-                  data-save-on-blur
-                  onBlur={(event) => void commitCategoryRename(category, event.currentTarget.value)}
-                />
+                <RenameInput label="카테고리 이름" initial={category.label} onSubmit={(value) => void commitCategoryRename(category, value)} />
               </div>
             ) : (
             <button
@@ -733,8 +769,7 @@ export function Sidebar({
               className="page-tree__category-row"
               aria-expanded={expandedCategories.has(category.key)}
               title={canReorder ? "F2: 이름 바꾸기" : undefined}
-              onMouseEnter={() => { hoveredCategoryRef.current = category.key; }}
-              onMouseLeave={() => { hoveredCategoryRef.current = null; }}
+              {...renameOnHover(() => setEditingCategoryKey(category.key))}
               onKeyDown={(event) => {
                 if (event.key !== "F2" || !canReorder) return;
                 event.preventDefault();
@@ -743,6 +778,7 @@ export function Sidebar({
               onContextMenu={(event) => {
                 event.preventDefault();
                 setContextMenu(null);
+                setFixedMenu(null);
                 setCategoryMenu({ category, label: category.label, x: event.clientX, y: event.clientY });
               }}
               onClick={() =>
@@ -769,7 +805,7 @@ export function Sidebar({
                   className="page-tree__shortcut"
                   onClick={() => onNavigate(SHORTCUT_TARGETS[shortcut].path)}
                 >
-                  {SHORTCUT_TARGETS[shortcut].icon} {SHORTCUT_TARGETS[shortcut].label} ↗
+                  {SHORTCUT_TARGETS[shortcut].icon} {menuLabels[shortcut]} ↗
                 </button>
               ) : (
                 <PageTreeRow
@@ -796,10 +832,12 @@ export function Sidebar({
                     event.preventDefault();
                     setMoving(false);
                     setCategoryMenu(null);
+                    setFixedMenu(null);
                     setContextMenu({ page, x: event.clientX, y: event.clientY });
                   }}
                   editingPageId={editingPageId}
                   onStartRename={(page) => setEditingPageId(page.id)}
+                  renameOnHover={renameOnHover}
                   onCommitRename={commitRename}
                   onCancelRename={() => setEditingPageId(null)}
                 />
@@ -846,6 +884,26 @@ export function Sidebar({
           ⚙ 설정
         </button>
       </div>
+
+      {fixedMenu && (
+        <div
+          className="sidebar-context-menu"
+          role="menu"
+          aria-label={`${menuLabels[fixedMenu.key]} 메뉴`}
+          style={{ left: Math.min(fixedMenu.x, window.innerWidth - 260), top: Math.min(fixedMenu.y, window.innerHeight - 130) }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div className="sidebar-context-menu__title">{menuLabels[fixedMenu.key]}</div>
+          <button type="button" role="menuitem" onClick={() => { setEditingMenuKey(fixedMenu.key); setFixedMenu(null); }}>
+            ✎ 이름 바꾸기 (F2)
+          </button>
+          {menuLabels[fixedMenu.key] !== DEFAULT_MENU_LABELS[fixedMenu.key] && (
+            <button type="button" role="menuitem" onClick={() => { void saveMenuLabel(fixedMenu.key, null); setFixedMenu(null); }}>
+              ↺ 원래 이름으로 ({DEFAULT_MENU_LABELS[fixedMenu.key]})
+            </button>
+          )}
+        </div>
+      )}
 
       {categoryMenu && (
         <CategoryMenu

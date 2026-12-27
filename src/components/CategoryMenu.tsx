@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { CATEGORY_SHORTCUTS, type CategoryShortcut, type PageCategoryDTO } from "@shared/types";
+import { useMenuLabels } from "@/hooks/useMenuLabels";
 import { api } from "@/lib/api";
 import { SHORTCUT_TARGETS } from "@/lib/categoryShortcuts";
 
@@ -28,6 +29,7 @@ export function CategoryMenu({
   onRename?: (category: PageCategoryDTO) => void;
   onClose: () => void;
 }) {
+  const { labels: menuLabels } = useMenuLabels();
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -77,7 +79,7 @@ export function CategoryMenu({
             onNavigate(SHORTCUT_TARGETS[shortcut].path);
           }}
         >
-          {SHORTCUT_TARGETS[shortcut].icon} {SHORTCUT_TARGETS[shortcut].label} 바로 가기
+          {SHORTCUT_TARGETS[shortcut].icon} {menuLabels[shortcut]} 바로 가기
         </button>
       ))}
       {canEdit && category && (
@@ -86,8 +88,8 @@ export function CategoryMenu({
           {CATEGORY_SHORTCUTS.map((shortcut) => (
             <button key={shortcut} type="button" role="menuitem" onClick={() => void toggle(shortcut)}>
               {category.shortcuts.includes(shortcut)
-                ? `✕ ${SHORTCUT_TARGETS[shortcut].label} 빼기`
-                : `+ ${SHORTCUT_TARGETS[shortcut].label} 추가`}
+                ? `✕ ${menuLabels[shortcut]} 빼기`
+                : `+ ${menuLabels[shortcut]} 추가`}
             </button>
           ))}
           {onRename && (
