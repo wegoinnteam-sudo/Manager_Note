@@ -7,7 +7,7 @@ import type { ThemePreference } from "@/hooks/useTheme";
 import { CategoryMenu, type CategoryMenuState } from "@/components/CategoryMenu";
 import { RenameInput } from "@/components/RenameInput";
 import { useMenuLabels } from "@/hooks/useMenuLabels";
-import { SHORTCUT_TARGETS, mergeCategoryEntries } from "@/lib/categoryShortcuts";
+import { SHORTCUT_TARGETS, mergeCategoryEntries, orderKeyBefore } from "@/lib/categoryShortcuts";
 import { EditCountBadge, EditDot } from "@/components/EditCountBadge";
 import type { PendingEdits } from "@/lib/activityCategories";
 import { ApiClientError, api } from "@/lib/api";
@@ -34,6 +34,12 @@ function readStoredIds(key: string): string[] {
   } catch {
     return [];
   }
+}
+
+function pageDropPosition(event: DragEvent) {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const ratio = (event.clientY - rect.top) / rect.height;
+  return ratio < 0.25 ? "before" : ratio > 0.75 ? "after" : "inside";
 }
 
 function PageTreeRow({
@@ -74,7 +80,7 @@ function PageTreeRow({
   onDragEnd: () => void;
   viewersByPage: Map<string, PresenceUser[]>;
   pendingEdits: PendingEdits;
-  onContextMenu: (event: React.MouseEvent, page: PageSummaryDTO) => void;
+  onContextMenu: (event: React.MouseEvent, page: PageSummaryDTO) => boolean;
   editingPageId: string | null;
   onStartRename: (page: PageSummaryDTO) => void;
   renameOnHover: (startRename: () => void) => { onMouseEnter: () => void; onMouseLeave: () => void };
@@ -112,9 +118,18 @@ function PageTreeRow({
             onExtendSelection(node.page.id, event.key === "ArrowUp" ? -1 : 1);
           }
         }}
+        draggable={canReorder && !isEditing}
+        onDragStart={(event) => {
+          if (!canReorder || isEditing) return event.preventDefault();
+          onDragStart(event, node.page);
+        }}
+        onDragEnd={onDragEnd}
         onDragOver={(event) => onDragOver(event, node.page)}
-        onDrop={(event) => onDrop(event, node.page)}
-        onContextMenu={(event) => onContextMenu(event, node.page)}
+        onDrop={(event) => {
+          if (dropTarget?.pageId === node.page.id && pageDropPosition(event) === "inside") setExpanded(true);
+          onDrop(event, node.page);
+        }}
+        onContextMenu={(event) => { if (onContextMenu(event, node.page)) setExpanded(true); }}
       >
         <button
           type="button"
@@ -184,11 +199,8 @@ function PageTreeRow({
         {canReorder && (
           <span
             className="page-tree__drag-handle"
-            draggable
             onClick={(event) => event.stopPropagation()}
-            onDragStart={(event) => onDragStart(event, node.page)}
-            onDragEnd={onDragEnd}
-            title="위아래로 드래그하여 순서 변경"
+            title="페이지를 끌어 위·아래에 놓거나 가운데에 놓아 하위 페이지로 이동"
             aria-label={`${node.page.title} 순서 변경`}
           >
             ⋮⋮
@@ -266,7 +278,7 @@ export function Sidebar({
   onOpenPage: (id: string) => void;
   onCreatePage: () => void;
   canReorder: boolean;
-  onReorderPage: (pageId: string, orderKey: number, parentId?: string | null) => void;
+  onReorderPage: (pageId: string, orderKey: number, parentId?: string | null, category?: string) => void;
   onNavigate: (path: string) => void;
   onSearch: (q: string) => void;
   className?: string;
@@ -289,6 +301,31 @@ export function Sidebar({
   );
   const [wikiIds, setWikiIds] = useState<string[]>(() => readStoredIds(WIKI_KEY));
   const [handoverLastSeen, setHandoverLastSeen] = useState(() => localStorage.getItem(HANDOVER_SEEN_KEY) ?? "");
+  const [insertId, setInsertId] = useState<string | null>(null);
+  const inserting = canReorder && insertId ? pages.find((page) => page.id === insertId && !page.isDeleted) : undefined;
+  const cursorLabel = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!inserting) {
+      if (insertId) setInsertId(null);
+      return;
+    }
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setInsertId(null);
+    };
+    const follow = (event: MouseEvent) => {
+      const label = cursorLabel.current;
+      if (!label) return;
+      label.style.left = Math.max(0, Math.min(event.clientX + 14, window.innerWidth - label.offsetWidth)) + "px";
+      label.style.top = Math.max(0, Math.min(event.clientY + 16, window.innerHeight - label.offsetHeight)) + "px";
+    };
+    window.addEventListener("keydown", cancel);
+    window.addEventListener("mousemove", follow);
+    return () => {
+      window.removeEventListener("keydown", cancel);
+      window.removeEventListener("mousemove", follow);
+    };
+  }, [insertId, inserting]);
+
   const [contextMenu, setContextMenu] = useState<{ page: PageSummaryDTO; x: number; y: number } | null>(null);
   const [categoryMenu, setCategoryMenu] = useState<CategoryMenuState | null>(null);
   const closeCategoryMenu = useCallback(() => setCategoryMenu(null), []);
@@ -604,7 +641,10 @@ export function Sidebar({
   const favoritePages = favorites.map((id) => pages.find((page) => page.id === id)).filter((page): page is PageSummaryDTO => !!page && !page.isDeleted);
 
   const handleDragStart = (event: DragEvent, page: PageSummaryDTO) => {
+    setInsertId(null);
     setDraggedPageId(page.id);
+    // Keep the preview anchored to the pointer tip regardless of where the row was grabbed.
+    event.dataTransfer.setDragImage?.(event.currentTarget, 0, 0);
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", page.id);
   };
@@ -624,44 +664,45 @@ export function Sidebar({
 
   const handleDragOver = (event: DragEvent, page: PageSummaryDTO) => {
     const dragged = pages.find((candidate) => candidate.id === draggedPageId);
-    if (!dragged || dragged.id === page.id) return;
-
-    const rect = event.currentTarget.getBoundingClientRect();
-    const ratio = (event.clientY - rect.top) / rect.height;
-    const position: "before" | "after" | "inside" = ratio < 0.25 ? "before" : ratio > 0.75 ? "after" : "inside";
+    const position = pageDropPosition(event);
     const resultingParentId = position === "inside" ? page.id : page.parentId;
-    if (wouldCreateCycle(dragged.id, resultingParentId)) return;
+    if (!dragged || dragged.id === page.id || wouldCreateCycle(dragged.id, resultingParentId)) {
+      setDropTarget(null);
+      return;
+    }
 
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     setDropTarget({ pageId: page.id, position });
   };
 
-  const handleDrop = (event: DragEvent, target: PageSummaryDTO) => {
-    event.preventDefault();
-    const dragged = pages.find((candidate) => candidate.id === draggedPageId);
-    if (!dragged || !dropTarget || dropTarget.pageId !== target.id) {
-      setDraggedPageId(null);
-      setDropTarget(null);
-      return;
-    }
-
-    const newParentId = dropTarget.position === "inside" ? target.id : target.parentId;
-    const siblings = pages
-      .filter((page) => page.parentId === newParentId && page.id !== dragged.id)
-      .sort((a, b) => a.orderKey - b.orderKey);
-    const insertIndex =
-      dropTarget.position === "inside"
-        ? siblings.length
-        : siblings.findIndex((page) => page.id === target.id) + (dropTarget.position === "after" ? 1 : 0);
-    const previous = siblings[insertIndex - 1];
-    const next = siblings[insertIndex];
-    const orderKey =
-      previous && next ? (previous.orderKey + next.orderKey) / 2 : previous ? previous.orderKey + 1 : next ? next.orderKey - 1 : 0;
-
-    onReorderPage(dragged.id, orderKey, newParentId === dragged.parentId ? undefined : newParentId);
+  const finishMove = (event: DragEvent, categoryKey: string, target?: PageSummaryDTO) => {
     setDraggedPageId(null);
     setDropTarget(null);
+    const dragged = pages.find((page) => page.id === draggedPageId);
+    if (!canReorder || !dragged || dragged.id === target?.id) return;
+    moveToPosition(dragged, categoryKey, target, target ? pageDropPosition(event) : undefined);
+  };
+
+  const moveToPosition = (
+    dragged: PageSummaryDTO, categoryKey: string, target?: PageSummaryDTO,
+    position?: "before" | "after" | "inside",
+  ) => {
+    const parentId = !target ? null : position === "inside" ? target.id : target.parentId;
+    if (wouldCreateCycle(dragged.id, parentId)) return;
+
+    const category = categories.find((entry) => entry.key === categoryKey);
+    const siblings = pages.filter((page) =>
+      !page.isDeleted && page.id !== dragged.id && page.parentId === parentId &&
+      (parentId !== null || page.category === categoryKey)
+    );
+    const entries = mergeCategoryEntries(parentId === null ? category : undefined, siblings, (page) => page);
+    const index = entries.findIndex((entry) => entry.id === target?.id);
+    const beforeId = index < 0 ? null : entries[index + (position === "after" ? 1 : 0)]?.id ?? null;
+    onReorderPage(dragged.id, orderKeyBefore(entries, beforeId),
+      parentId === dragged.parentId ? undefined : parentId,
+      categoryKey === dragged.category ? undefined : categoryKey);
+    setExpandedCategories((current) => new Set(current).add(categoryKey));
   };
 
   return (
@@ -750,7 +791,14 @@ export function Sidebar({
       )}
 
       <div className="sidebar__section-label">페이지</div>
-      <div className="page-tree">
+      {inserting && (
+        <div className="page-insert" role="status">
+          <span ref={cursorLabel} className="page-insert__cursor" aria-hidden="true">↳ {inserting.title}</span>
+          <span>‘{inserting.title}’을 넣을 페이지를 우클릭하세요.</span>
+          <button type="button" onClick={() => setInsertId(null)}>취소 (Esc)</button>
+        </div>
+      )}
+      <div className={inserting ? "page-tree page-tree--inserting" : "page-tree"}>
         {categories.length > 0 && (
           <button type="button" className="page-tree__collapse-all" onClick={() => setExpandedCategories(new Set())}>
             모두 접기
@@ -768,6 +816,17 @@ export function Sidebar({
               type="button"
               className="page-tree__category-row"
               aria-expanded={expandedCategories.has(category.key)}
+              onDragOver={(event) => {
+                if (!draggedPageId) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+                setDropTarget(null);
+              }}
+              onDrop={(event) => {
+                if (!draggedPageId) return;
+                event.preventDefault();
+                finishMove(event, category.key);
+              }}
               title={canReorder ? "F2: 이름 바꾸기" : undefined}
               {...renameOnHover(() => setEditingCategoryKey(category.key))}
               onKeyDown={(event) => {
@@ -821,7 +880,10 @@ export function Sidebar({
                   dropTarget={dropTarget}
                   onDragStart={handleDragStart}
                   onDragOver={handleDragOver}
-                  onDrop={handleDrop}
+                  onDrop={(event, target) => {
+                    event.preventDefault();
+                    finishMove(event, category.key, target);
+                  }}
                   onDragEnd={() => {
                     setDraggedPageId(null);
                     setDropTarget(null);
@@ -833,7 +895,17 @@ export function Sidebar({
                     setMoving(false);
                     setCategoryMenu(null);
                     setFixedMenu(null);
+                    if (inserting) {
+                      if (wouldCreateCycle(inserting.id, page.id)) {
+                        window.alert("자기 자신이나 하위 페이지에는 넣을 수 없습니다. 다른 페이지를 선택하세요.");
+                        return false;
+                      }
+                      setInsertId(null);
+                      moveToPosition(inserting, category.key, page, "inside");
+                      return true;
+                    }
                     setContextMenu({ page, x: event.clientX, y: event.clientY });
+                    return false;
                   }}
                   editingPageId={editingPageId}
                   onStartRename={(page) => setEditingPageId(page.id)}
@@ -919,13 +991,19 @@ export function Sidebar({
       {contextMenu && (
         <div
           className="sidebar-context-menu"
-          style={{ left: Math.min(contextMenu.x, window.innerWidth - 260), top: Math.min(contextMenu.y, window.innerHeight - 520) }}
+          style={{ left: Math.min(contextMenu.x, window.innerWidth - 260), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 520)) }}
           onClick={(event) => event.stopPropagation()}
         >
           <div className="sidebar-context-menu__title">
             <span>{wikiIds.includes(contextMenu.page.id) ? "📚" : "📄"}</span>
             <span>{contextMenu.page.title}</span>
           </div>
+          {canReorder && (
+            <button type="button" onClick={() => {
+              setInsertId(contextMenu.page.id);
+              setContextMenu(null);
+            }}>페이지 넣기</button>
+          )}
           <button type="button" onClick={() => { toggleFavorite(contextMenu.page.id); setContextMenu(null); }}>
             {favorites.includes(contextMenu.page.id) ? "★ 즐겨찾기에서 제거" : "☆ 즐겨찾기에 추가"}
           </button>
