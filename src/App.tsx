@@ -159,17 +159,20 @@ function AppShell({ user, identity, onChangeGuestName }: { user: UserDTO; identi
   }, [refreshPages, openPage]);
 
   const reorderPage = useCallback(
-    async (pageId: string, orderKey: number, parentId?: string | null) => {
+    async (pageId: string, orderKey: number, parentId?: string | null, category?: string) => {
       const page = pages.find((candidate) => candidate.id === pageId);
       if (!page) return;
 
+      const patch = { orderKey, ...(parentId !== undefined ? { parentId } : {}), ...(category !== undefined ? { category } : {}) };
       setPages((current) =>
         current.map((candidate) =>
-          candidate.id === pageId ? { ...candidate, orderKey, ...(parentId !== undefined ? { parentId } : {}) } : candidate,
+          candidate.id === pageId ? { ...candidate, ...patch } : candidate,
         ),
       );
       try {
-        await api.updatePageMeta(pageId, { expectedVersion: page.version, orderKey, ...(parentId !== undefined ? { parentId } : {}) });
+        await api.updatePageMeta(pageId, { expectedVersion: page.version, ...patch });
+      } catch {
+        window.alert("페이지 위치를 저장하지 못했습니다. 다시 시도해 주세요.");
       } finally {
         await refreshPages();
       }

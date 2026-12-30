@@ -5379,3 +5379,35 @@ button.breadcrumb-block__item:hover {
 .ai-inventory { margin-top: 28px; }
 .ai-source-status { border-bottom: 1px solid #8884; padding: 12px 0; display: flex; flex-wrap: wrap; gap: 12px; }
 .ai-source-status p { width: 100%; margin: 0; }
+
+.page-insert, .page-insert__cursor {
+  background: var(--color-surface);
+  color: var(--color-accent);
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.page-insert {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.page-insert button { flex: none; cursor: pointer; }
+.page-insert__cursor {
+  position: fixed;
+  left: -100vw;
+  top: 0;
+  pointer-events: none;
+  z-index: 110;
+  max-width: 200px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.page-tree--inserting .page-tree__row:hover {
+  outline: 2px dashed var(--color-accent);
+  outline-offset: -2px;
+  background: var(--color-accent-bg);
+}

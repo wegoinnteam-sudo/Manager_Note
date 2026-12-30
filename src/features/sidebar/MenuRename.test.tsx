@@ -11,13 +11,17 @@ afterEach(() => vi.restoreAllMocks());
 const page = { id: "p", title: "층별 배치도", category: "ops", parentId: null, isDeleted: false, tags: [], orderKey: 0, updatedAt: "2026-12-27" } as unknown as PageSummaryDTO;
 const categories = [{ key: "ops", label: "운영", color: "#6b7280", orderKey: 0, shortcuts: ["project" as const], shortcutOrder: {} }];
 
-function Harness() {
+function Harness({ onMove = () => {}, onOpen = () => {} }: {
+  onMove?: (id: string, order: number, parent?: string | null, category?: string) => void;
+  onOpen?: (id: string) => void;
+} = {}) {
   return (
     <MenuLabelsContext.Provider value={useMenuLabelsState()}>
       <Sidebar
-        teamName="Team" user={{ id: "u" } as unknown as UserDTO} pages={[page]} categories={categories} pendingEdits={collectPendingEdits([], [page], categories)}
-        handoverNotices={[]} activePageId={null} path="/db" onCategoriesChanged={() => {}} onOpenPage={() => {}} onCreatePage={() => {}} canReorder
-        onReorderPage={() => {}} onNavigate={() => {}} onSearch={() => {}} presenceUsers={[]} onPagesChanged={() => {}} members={[]} guestName=""
+        teamName="Team" user={{ id: "u" } as unknown as UserDTO} pages={[page, { ...page, id: "q", title: "목적지", orderKey: 2 }]}
+        categories={[...categories, { ...categories[0], key: "other", label: "기타", shortcuts: [] }]} pendingEdits={collectPendingEdits([], [page], categories)}
+        handoverNotices={[]} activePageId={null} path="/db" onCategoriesChanged={() => {}} onOpenPage={onOpen} onCreatePage={() => {}} canReorder
+        onReorderPage={onMove} onNavigate={() => {}} onSearch={() => {}} presenceUsers={[]} onPagesChanged={() => {}} members={[]} guestName=""
         guestColors={{}} onGuestColorChanged={() => {}} theme="light" onThemeChange={() => {}}
       />
     </MenuLabelsContext.Provider>
@@ -57,4 +61,54 @@ it("renames the hovered page with F2 without opening it first", () => {
   fireEvent.mouseEnter(row());
   fireEvent.keyDown(window, { key: "F2" });
   expect(within(row()).getByRole("textbox")).toHaveValue("층별 배치도");
+});
+
+it("opens on click and moves a whole row into a page or a collapsed category on drop", async () => {
+  vi.spyOn(api, "listMenuLabels").mockResolvedValue({ labels: {} });
+  const move = vi.fn();
+  const open = vi.fn();
+  render(<Harness onMove={move} onOpen={open} />);
+  fireEvent.click(screen.getByRole("button", { name: /운영/ }));
+  const title = screen.getByText(page.title, { selector: ".page-tree__title" });
+  const row = title.closest("[data-page-id]")!;
+  expect(row).toHaveAttribute("draggable", "true");
+  fireEvent.click(title);
+  expect(open).toHaveBeenCalledTimes(1);
+  const dataTransfer = { setData: vi.fn() };
+  fireEvent.dragStart(row, { dataTransfer });
+  const target = screen.getByText("목적지", { selector: ".page-tree__title" });
+  fireEvent.dragOver(target, { dataTransfer });
+  fireEvent.drop(target, { dataTransfer });
+  expect(move).toHaveBeenCalledWith("p", 0, "q", undefined);
+  fireEvent.dragStart(row, { dataTransfer });
+  const other = screen.getByRole("button", { name: /기타/ });
+  fireEvent.dragOver(other, { dataTransfer });
+  fireEvent.drop(other, { dataTransfer });
+  expect(move).toHaveBeenLastCalledWith("p", 0, undefined, "other");
+  expect(other).toHaveAttribute("aria-expanded", "true");
+  expect(open).toHaveBeenCalledTimes(1);
+});
+
+it("nests the selected page on the next right-click and supports Escape", () => {
+  vi.spyOn(api, "listMenuLabels").mockResolvedValue({ labels: {} });
+  const move = vi.fn();
+  render(<Harness onMove={move} />);
+  fireEvent.click(screen.getByRole("button", { name: /운영/ }));
+  const start = () => {
+    fireEvent.contextMenu(screen.getByText(page.title, { selector: ".page-tree__title" }));
+    fireEvent.click(screen.getByRole("button", { name: "페이지 넣기" }));
+  };
+  start();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByText("취소 (Esc)")).toBeNull();
+  expect(move).not.toHaveBeenCalled();
+  start();
+  vi.spyOn(window, "alert").mockImplementation(() => {});
+  fireEvent.contextMenu(screen.getByText(page.title, { selector: ".page-tree__title" }));
+  expect(move).not.toHaveBeenCalled();
+  fireEvent.contextMenu(screen.getByText("목적지", { selector: ".page-tree__title" }));
+  expect(move).toHaveBeenCalledTimes(1);
+  expect(move).toHaveBeenCalledWith("p", 0, "q", undefined);
+  expect(screen.queryByText("취소 (Esc)")).toBeNull();
+  expect(screen.queryByText("페이지 넣기")).toBeNull();
 });
