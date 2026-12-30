@@ -36,6 +36,12 @@ function readStoredIds(key: string): string[] {
   }
 }
 
+function pageDropPosition(event: DragEvent) {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const ratio = (event.clientY - rect.top) / rect.height;
+  return ratio < 0.25 ? "before" : ratio > 0.75 ? "after" : "inside";
+}
+
 function PageTreeRow({
   node,
   depth,
@@ -120,7 +126,7 @@ function PageTreeRow({
         onDragEnd={onDragEnd}
         onDragOver={(event) => onDragOver(event, node.page)}
         onDrop={(event) => {
-          if (dropTarget?.pageId === node.page.id && dropTarget.position === "inside") setExpanded(true);
+          if (dropTarget?.pageId === node.page.id && pageDropPosition(event) === "inside") setExpanded(true);
           onDrop(event, node.page);
         }}
         onContextMenu={(event) => { if (onContextMenu(event, node.page)) setExpanded(true); }}
@@ -637,6 +643,8 @@ export function Sidebar({
   const handleDragStart = (event: DragEvent, page: PageSummaryDTO) => {
     setInsertId(null);
     setDraggedPageId(page.id);
+    // Keep the preview anchored to the pointer tip regardless of where the row was grabbed.
+    event.dataTransfer.setDragImage?.(event.currentTarget, 0, 0);
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", page.id);
   };
@@ -656,25 +664,24 @@ export function Sidebar({
 
   const handleDragOver = (event: DragEvent, page: PageSummaryDTO) => {
     const dragged = pages.find((candidate) => candidate.id === draggedPageId);
-    if (!dragged || dragged.id === page.id) return;
-
-    const rect = event.currentTarget.getBoundingClientRect();
-    const ratio = (event.clientY - rect.top) / rect.height;
-    const position: "before" | "after" | "inside" = ratio < 0.25 ? "before" : ratio > 0.75 ? "after" : "inside";
+    const position = pageDropPosition(event);
     const resultingParentId = position === "inside" ? page.id : page.parentId;
-    if (wouldCreateCycle(dragged.id, resultingParentId)) return;
+    if (!dragged || dragged.id === page.id || wouldCreateCycle(dragged.id, resultingParentId)) {
+      setDropTarget(null);
+      return;
+    }
 
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     setDropTarget({ pageId: page.id, position });
   };
 
-  const finishMove = (categoryKey: string, target?: PageSummaryDTO) => {
+  const finishMove = (event: DragEvent, categoryKey: string, target?: PageSummaryDTO) => {
     setDraggedPageId(null);
     setDropTarget(null);
     const dragged = pages.find((page) => page.id === draggedPageId);
-    if (!canReorder || !dragged || (target && dropTarget?.pageId !== target.id)) return;
-    moveToPosition(dragged, categoryKey, target, dropTarget?.position);
+    if (!canReorder || !dragged || dragged.id === target?.id) return;
+    moveToPosition(dragged, categoryKey, target, target ? pageDropPosition(event) : undefined);
   };
 
   const moveToPosition = (
@@ -818,7 +825,7 @@ export function Sidebar({
               onDrop={(event) => {
                 if (!draggedPageId) return;
                 event.preventDefault();
-                finishMove(category.key);
+                finishMove(event, category.key);
               }}
               title={canReorder ? "F2: 이름 바꾸기" : undefined}
               {...renameOnHover(() => setEditingCategoryKey(category.key))}
@@ -875,7 +882,7 @@ export function Sidebar({
                   onDragOver={handleDragOver}
                   onDrop={(event, target) => {
                     event.preventDefault();
-                    finishMove(category.key, target);
+                    finishMove(event, category.key, target);
                   }}
                   onDragEnd={() => {
                     setDraggedPageId(null);

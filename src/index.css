@@ -481,7 +481,7 @@ code {
   gap: 4px;
   padding: 4px 8px;
   border-radius: var(--radius);
-  cursor: pointer;
+  cursor: default;
   font-size: 13px;
 }
 
@@ -624,7 +624,7 @@ code {
 .page-tree__drag-handle {
   flex-shrink: 0;
   color: var(--color-text-muted);
-  cursor: grab;
+  cursor: default;
   opacity: 0;
   padding: 0 2px;
   user-select: none;
@@ -665,8 +665,9 @@ code {
   opacity: 1;
 }
 
-.page-tree__drag-handle:active {
-  cursor: grabbing;
+.page-tree__row--drop-before::before,
+.page-tree__row--drop-after::after {
+  pointer-events: none;
 }
 
 .page-tree__status-dot {

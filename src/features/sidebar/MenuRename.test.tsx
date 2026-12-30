@@ -112,3 +112,24 @@ it("nests the selected page on the next right-click and supports Escape", () => 
   expect(screen.queryByText("취소 (Esc)")).toBeNull();
   expect(screen.queryByText("페이지 넣기")).toBeNull();
 });
+
+it("anchors the drag preview at the arrow tip and uses the release point even after a fast move", () => {
+  vi.spyOn(api, "listMenuLabels").mockResolvedValue({ labels: {} });
+  const move = vi.fn();
+  render(<Harness onMove={move} />);
+  fireEvent.click(screen.getByRole("button", { name: /운영/ }));
+  const row = screen.getByText(page.title, { selector: ".page-tree__title" }).closest("[data-page-id]")!;
+  const target = screen.getByText("목적지", { selector: ".page-tree__title" }).closest("[data-page-id]")!;
+  vi.spyOn(target, "getBoundingClientRect").mockReturnValue({ top: 100, height: 40 } as DOMRect);
+  const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn() };
+  fireEvent.dragStart(row, { dataTransfer });
+  expect(dataTransfer.setDragImage).toHaveBeenCalledWith(row, 0, 0);
+  const point = (type: string, clientY: number) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY });
+    fireEvent(target, Object.assign(event, { dataTransfer }));
+  };
+  point("dragover", 120);
+  expect(target).toHaveClass("page-tree__row--drop-inside");
+  point("drop", 139);
+  expect(move).toHaveBeenCalledWith("p", 3, undefined, undefined);
+});
