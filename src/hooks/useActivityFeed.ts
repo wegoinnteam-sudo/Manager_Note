@@ -1,8 +1,9 @@
+import { useVisiblePoll } from "./useVisiblePoll";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActivityFeedItemDTO } from "@shared/types";
 import { api } from "@/lib/api";
 
-const POLL_INTERVAL_MS = 20000;
+
 
 /**
  * Feeds the "Wegoinn DB" bottom activity bar. Most visitors share one
@@ -20,17 +21,27 @@ export function useActivityFeed(guestName: string) {
   const [items, setItems] = useState<ActivityFeedItemDTO[]>([]);
   const dismissedRef = useRef<Set<string>>(new Set());
 
-  const refresh = useCallback(async () => {
-    if (!guestName) return;
-    const { items: rows } = await api.listActivityFeed(guestName);
-    setItems(rows.filter((row) => !row.acked && !dismissedRef.current.has(row.id)));
+  const version = useRef<string>();
+  const generation = useRef(0);
+  useEffect(() => {
+    version.current = undefined;
+    generation.current++;
+    dismissedRef.current.clear();
+    setItems([]);
   }, [guestName]);
 
-  useEffect(() => {
-    refresh();
-    const interval = window.setInterval(refresh, POLL_INTERVAL_MS);
-    return () => window.clearInterval(interval);
-  }, [refresh]);
+  const refresh = useCallback(async () => {
+    if (!guestName) return;
+    const request = ++generation.current;
+    const result = version.current
+      ? await api.listActivityFeed(guestName, false, version.current)
+      : await api.listActivityFeed(guestName);
+    if (!result || request !== generation.current) return;
+    version.current = result.version;
+    setItems(result.items.filter((row) => !row.acked && !dismissedRef.current.has(row.id)));
+  }, [guestName]);
+
+  useVisiblePoll(refresh);
 
   const ack = useCallback(async (id: string) => {
     dismissedRef.current.add(id);
@@ -39,7 +50,8 @@ export function useActivityFeed(guestName: string) {
       await api.ackActivity(id, guestName);
     } catch {
       dismissedRef.current.delete(id);
-      await refresh();
+      version.current = undefined;
+      await refresh().catch(() => undefined);
     }
   }, [guestName, refresh]);
 
@@ -49,10 +61,11 @@ export function useActivityFeed(guestName: string) {
     ids.forEach((id) => dismissedRef.current.add(id));
     setItems([]);
     try {
-      await api.ackAllActivity(guestName);
+      await api.ackAllActivity(guestName, ids[0]);
     } catch {
       ids.forEach((id) => dismissedRef.current.delete(id));
-      await refresh();
+      version.current = undefined;
+      await refresh().catch(() => undefined);
     }
   }, [items, guestName, refresh]);
 

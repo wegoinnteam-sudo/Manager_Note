@@ -1,3 +1,4 @@
+import { feedVersion } from "../db/feedVersion";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppBindings } from "../types";
@@ -25,7 +26,10 @@ export const handoverRoute = new Hono<AppBindings>();
 handoverRoute.use("*", requireAuth);
 
 handoverRoute.get("/", async (c) => {
-  return c.json({ notices: await listHandoverNotices(c.env.DB, c.var.teamId) });
+  const version = await feedVersion(c.env.DB, "handover");
+  c.header("Cache-Control", "private, no-store");
+  if (version === c.req.query("since")) return c.body(null, 204);
+  return c.json({ version, notices: await listHandoverNotices(c.env.DB, c.var.teamId) });
 });
 
 const nameSchema = z.string().trim().min(1).max(60);

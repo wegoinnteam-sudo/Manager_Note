@@ -233,12 +233,12 @@ export const api = {
 
   listTeamMembers: () => request<{ members: TeamMemberDTO[] }>("/api/team/members"),
 
-  listActivityFeed: (guestName: string, history = false) =>
-    request<{ items: ActivityFeedItemDTO[] }>(`/api/activity?guestName=${encodeURIComponent(guestName)}${history ? "&history=true" : ""}`),
+  listActivityFeed: (guestName: string, history = false, since?: string) =>
+    request<{ items: ActivityFeedItemDTO[]; version?: string }>(`/api/activity?guestName=${encodeURIComponent(guestName)}${history ? "&history=true" : since ? "&since=" + encodeURIComponent(since) : ""}`),
   ackActivity: (id: string, guestName: string) =>
     request<{ ok: true }>(`/api/activity/${id}/ack`, { method: "POST", body: JSON.stringify({ guestName }) }),
-  ackAllActivity: (guestName: string) =>
-    request<{ ok: true }>("/api/activity/ack-all", { method: "POST", body: JSON.stringify({ guestName }) }),
+  ackAllActivity: (guestName: string, through?: string) =>
+    request<{ ok: true }>("/api/activity/ack-all", { method: "POST", body: JSON.stringify({ guestName, through }) }),
 
   listGuestColors: () => request<{ colors: { name: string; color: string }[] }>("/api/guest-colors"),
   setGuestColor: (name: string, color: string | null) =>
@@ -265,7 +265,7 @@ export const api = {
   adminSetActive: (id: string, isActive: boolean) =>
     request<{ ok: true }>(`/api/admin/users/${id}/active`, { method: "PATCH", body: JSON.stringify({ isActive }) }),
 
-  listHandoverNotices: () => request<{ notices: HandoverNoticeDTO[] }>("/api/handover"),
+  listHandoverNotices: (since?: string) => request<{ notices: HandoverNoticeDTO[]; version?: string }>(since ? "/api/handover?since=" + encodeURIComponent(since) : "/api/handover"),
   createHandoverNotice: (input: {
     noticeDate: string;
     noticeTime: string;

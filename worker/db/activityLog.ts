@@ -103,14 +103,19 @@ export async function listActivityFeed(
         )
         SELECT a.*, p.title AS page_title, p.is_deleted AS page_deleted,
           pc.content_json AS page_content_json,
-          CASE WHEN k.guest_name IS NULL THEN 0 ELSE 1 END AS acked
+          CASE WHEN k.guest_name IS NOT NULL OR EXISTS (
+            SELECT 1 FROM activity_seen s JOIN activity_logs mark ON mark.id = s.through_id
+            WHERE s.team_id = a.team_id AND s.guest_name = ? AND s.page_key IN ('', a.page_id)
+              AND mark.rowid >= a.log_order AND a.action IN ('page.created','content.updated','page.updated','status.changed','attachment.uploaded')
+              AND (s.page_key <> '' OR ${NOT_SELF_CLAUSE.replaceAll("?1", "?").replaceAll("?2", "?")})
+          ) THEN 1 ELSE 0 END AS acked
         FROM recent a
         INNER JOIN pages p ON p.id = a.page_id
         LEFT JOIN page_contents pc ON pc.page_id = a.page_id
         LEFT JOIN activity_acks k ON k.activity_id = a.id AND k.guest_name = ?
         ORDER BY a.created_at DESC, a.log_order DESC`,
       )
-      .bind(teamId, ...HISTORY_ACTIONS, limit, viewer.guestName)
+      .bind(teamId, ...HISTORY_ACTIONS, limit, viewer.guestName, viewer.guestName, viewer.userId, viewer.guestName)
       .all<ActivityFeedRow>();
     return results ?? [];
   }
@@ -126,12 +131,17 @@ export async function listActivityFeed(
          SELECT a.*, a.rowid AS log_order,
            ROW_NUMBER() OVER (PARTITION BY a.page_id ORDER BY a.created_at DESC, a.rowid DESC) AS edit_rank,
            MAX(a.action = 'page.created') OVER (PARTITION BY a.page_id) AS is_new
-         FROM activity_logs a
+         FROM activity_latest l CROSS JOIN activity_logs a ON a.id = l.activity_id
          INNER JOIN pages p ON p.id = a.page_id AND p.team_id = a.team_id AND p.is_deleted = 0
          LEFT JOIN activity_acks k ON k.activity_id = a.id AND k.guest_name = ?1
-         WHERE a.team_id = ?3
+         WHERE l.team_id = ?3 AND a.team_id = ?3
            AND a.actor_id IS NOT NULL
            AND k.guest_name IS NULL
+           AND a.rowid > COALESCE((
+             SELECT MAX(mark.rowid) FROM activity_seen s
+             JOIN activity_logs mark ON mark.id = s.through_id
+             WHERE s.team_id = ?3 AND s.guest_name = ?1 AND s.page_key IN ('', a.page_id)
+           ), 0)
            AND ${NOT_SELF_CLAUSE}
            AND a.action IN (?4, ?5, ?6, ?7, ?8)
        )
@@ -150,52 +160,27 @@ export async function ackActivity(
   db: Env["DB"],
   params: { activityId: string; teamId: string; guestName: string },
 ): Promise<boolean> {
-  const row = await db
-    .prepare("SELECT id, page_id FROM activity_logs WHERE id = ?1 AND team_id = ?2")
-    .bind(params.activityId, params.teamId)
-    .first<{ id: string; page_id: string | null }>();
-  if (!row) return false;
-
-  // The feed only ever shows the newest row per page (listActivityFeed
-  // collapses the rest as "process"), so acking it should close out every
-  // earlier still-unacked edit to that same page too — otherwise the next
-  // refresh would resurface one of those collapsed rows as if it were new.
-  if (row.page_id) {
-    await db
-      .prepare(
-        `INSERT INTO activity_acks (activity_id, guest_name)
-         SELECT a.id, ?1
-         FROM activity_logs a
-         WHERE a.team_id = ?2
-           AND a.page_id = ?3
-           AND a.action IN (?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(activity_id, guest_name) DO NOTHING`,
-      )
-      .bind(params.guestName, params.teamId, row.page_id, ...FEED_ACTIONS)
-      .run();
-  } else {
-    await db
-      .prepare("INSERT INTO activity_acks (activity_id, guest_name) VALUES (?1, ?2) ON CONFLICT(activity_id, guest_name) DO NOTHING")
-      .bind(params.activityId, params.guestName)
-      .run();
-  }
-  return true;
+  return saveCutoff(db, params.teamId, params.guestName, params.activityId, false);
 }
 
-/** "전체 확인": acks every feed entry currently unacked by this guest, not just the ones the client has fetched (limit-capped) so nothing is left dangling. */
-export async function ackAllActivity(db: Env["DB"], teamId: string, viewer: { userId: string; guestName: string }): Promise<void> {
-  await db
-    .prepare(
-      `INSERT INTO activity_acks (activity_id, guest_name)
-       SELECT a.id, ?1
-       FROM activity_logs a
-       WHERE a.team_id = ?3
-         AND a.page_id IS NOT NULL
-         AND a.actor_id IS NOT NULL
-         AND ${NOT_SELF_CLAUSE}
-         AND a.action IN (?4, ?5, ?6, ?7, ?8)
-       ON CONFLICT(activity_id, guest_name) DO NOTHING`,
-    )
-    .bind(viewer.guestName, viewer.userId, teamId, ...FEED_ACTIONS)
-    .run();
+export async function ackAllActivity(db: Env["DB"], teamId: string, viewer: { userId: string; guestName: string }, through?: string) {
+  await saveCutoff(db, teamId, viewer.guestName, through, true);
+}
+
+// Keep the newest acknowledgement even when requests arrive out of order.
+async function saveCutoff(db: Env["DB"], team: string, guest: string, through: string | undefined, all: boolean) {
+  const row = await db.prepare(through
+    ? "SELECT id, page_id FROM activity_logs WHERE team_id = ?1 AND id = ?2"
+    : "SELECT id, page_id FROM activity_logs WHERE team_id = ?1 ORDER BY rowid DESC LIMIT 1")
+    .bind(...(through ? [team, through] : [team])).first<{ id: string; page_id: string | null }>();
+  if (!row || (!all && !row.page_id)) return false;
+  await db.batch([
+    db.prepare(`INSERT INTO activity_seen VALUES (?1, ?2, ?3, ?4)
+      ON CONFLICT(team_id,guest_name,page_key) DO UPDATE SET through_id = excluded.through_id
+      WHERE (SELECT rowid FROM activity_logs WHERE id = excluded.through_id) >
+        COALESCE((SELECT rowid FROM activity_logs WHERE id = activity_seen.through_id), 0)`)
+      .bind(team, guest, all ? "" : row.page_id, row.id),
+    db.prepare("UPDATE feed_versions SET activity = activity + 1 WHERE id = 1"),
+  ]);
+  return true;
 }
