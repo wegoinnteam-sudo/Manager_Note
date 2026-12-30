@@ -416,30 +416,24 @@ export const Editor = forwardRef<EditorHandle, {
       }
     },
     focusFirstBlock: () => {
-      const first = contentRef.current.blocks.find((block) => "text" in block);
-      if (!first) {
-        const firstControl = editorRef.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-          ".block-wrapper input, .block-wrapper textarea",
-        );
-        if (firstControl) {
-          firstControl.focus();
-          return;
-        }
-
-        const paragraph = emptyBlockOfType("paragraph");
-        pendingFocusIdRef.current = paragraph.id;
-        setBlocks([...contentRef.current.blocks, paragraph]);
-        setActiveId(paragraph.id);
+      const blocks = contentRef.current.blocks;
+      const first = blocks[0];
+      const input = first && refs.current.get(first.id);
+      if (input) {
+        input.focus();
+        input.setSelectionRange(0, 0);
         return;
       }
-      const existing = refs.current.get(first.id);
-      if (existing) {
-        existing.focus();
-        existing.setSelectionRange(0, 0);
+      if (first && "text" in first) {
+        pendingFocusIdRef.current = first.id;
+        setActiveId(first.id);
         return;
       }
-      pendingFocusIdRef.current = first.id;
-      setActiveId(first.id);
+      // Keep the cursor directly below the title even above a table, image or page link.
+      const paragraph = emptyBlockOfType("paragraph");
+      pendingFocusIdRef.current = paragraph.id;
+      setBlocks([paragraph, ...blocks]);
+      setActiveId(paragraph.id);
     },
   }));
 

@@ -343,32 +343,22 @@ export function PageView({
           </div>
         )}
 
-        <textarea rows={1}
+        <textarea rows={page.title.split("\n").length}
           aria-label="제목" spellCheck={false}
           ref={titleRef}
           className="page-view__title"
           value={page.title}
           disabled={!canEdit}
           onChange={(e) => {
-            const title = e.target.value.replace(/\r?\n/g, " ");
+            const title = e.target.value;
             pendingEditsRef.current.title = title;
             setPage((current) => current && { ...current, title });
             debouncedSaveTitle();
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              if (e.nativeEvent.isComposing) return;
-              e.preventDefault();
-              e.currentTarget.blur();
-              editorRef.current?.focusFirstBlock();
-            }
-          }}
-          onKeyUp={(e) => {
-            if (e.key === "Enter" && document.activeElement === e.currentTarget) {
-              e.preventDefault();
-              e.currentTarget.blur();
-              editorRef.current?.focusFirstBlock();
-            }
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+            e.preventDefault();
+            editorRef.current?.focusFirstBlock();
           }}
           placeholder="제목 없음"
         />
