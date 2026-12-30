@@ -118,3 +118,26 @@ it("announces a teammate's new page as new until acked, even after busy edits", 
   await logActivity(db, { ...base, pageId: added.id, action: "content.updated" });
   expect(await feed()).toEqual([[added.id, "content.updated", false], [busy.id, "content.updated", false]]);
 });
+
+it("keeps newer edits and other guests' alerts when acknowledging an older snapshot", async () => {
+  const db = createTestDb();
+  await db.prepare("INSERT INTO teams (id, name) VALUES ('t', 'Team')").run();
+  await db.prepare("INSERT INTO users (id,email,name,role) VALUES ('u','a@test.local','A','editor')").run();
+  const { page } = await createPage(db, { teamId: "t", parentId: null, title: "Note", createdBy: "u" });
+  const viewer = { guestName: "Reader", userId: "u" };
+  const edit = () => logActivity(db, { teamId: "t", pageId: page.id, actorId: "u", actorName: "Writer", action: "content.updated" });
+  const feed = () => listActivityFeed(db, "t", viewer);
+  for (let i = 0; i < 100; i++) await edit();
+  const [old] = await feed();
+  await edit();
+  await ackAllActivity(db, "t", viewer, old.id);
+  const [latest] = await feed();
+  expect(latest.id).not.toEqual(old.id);
+  const ack = (activityId: string) => ackActivity(db, { teamId: "t", guestName: viewer.guestName, activityId });
+  await ack(latest.id);
+  await ack(old.id);
+  expect(await feed()).toEqual([]);
+  expect(await listActivityFeed(db, "t", { ...viewer, guestName: "Other" })).toHaveLength(1);
+  expect(await db.prepare("SELECT COUNT(*) AS n FROM activity_latest").first()).toEqual({ n: 1 });
+  expect(await db.prepare("SELECT COUNT(*) AS n FROM activity_logs").first()).toEqual({ n: 101 });
+});

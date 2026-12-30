@@ -190,6 +190,7 @@ export const onboardingProgressSchema = z.object({
 });
 
 export const ackActivitySchema = z.object({
+  through: z.string().min(1).max(128).optional(),
   guestName: z.string().trim().min(1).max(60),
 });
 

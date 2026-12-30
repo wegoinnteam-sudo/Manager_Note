@@ -1,3 +1,4 @@
+import { feedVersion } from "../db/feedVersion";
 import { Hono } from "hono";
 import type { AppBindings } from "../types";
 import { requireAuth } from "../middleware/rbac";
@@ -25,6 +26,9 @@ function requireGuestName(raw: string | undefined): string {
 activityRoute.get("/", async (c) => {
   const guestName = requireGuestName(c.req.query("guestName"));
   const history = c.req.query("history") === "true";
+  const version = history ? undefined : await feedVersion(c.env.DB, "activity");
+  c.header("Cache-Control", "private, no-store");
+  if (version && version === c.req.query("since")) return c.body(null, 204);
   const rows = await listActivityFeed(
     c.env.DB,
     c.var.teamId,
@@ -32,12 +36,12 @@ activityRoute.get("/", async (c) => {
     history ? 30 : undefined,
     history,
   );
-  return c.json({ items: rows.map(toActivityFeedItemDTO) });
+  return c.json({ version, items: rows.map(toActivityFeedItemDTO) });
 });
 
 activityRoute.post("/ack-all", async (c) => {
   const body = ackActivitySchema.parse(await c.req.json());
-  await ackAllActivity(c.env.DB, c.var.teamId, { userId: c.var.user!.id, guestName: body.guestName });
+  await ackAllActivity(c.env.DB, c.var.teamId, { userId: c.var.user!.id, guestName: body.guestName }, body.through);
   return c.json({ ok: true });
 });
 
