@@ -1,3 +1,4 @@
+import { canNest, nestPageLink } from "./pageLinkMove";
 import { withDate } from "./memo";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { clearTableCells, coversTable, overlaps, selectionRect, tableCellRange, type TableCellRange } from "./marqueeSelection";
@@ -866,6 +867,96 @@ export const Editor = forwardRef<EditorHandle, {
     setBlocks(blocks);
   };
 
+  const linkDrag = useRef<{ id: string; x: number; y: number; button: number; active: boolean } | null>(null);
+  const [nestTarget, setNestTarget] = useState<string | null>(null);
+  const [savingLink, setSavingLink] = useState(false);
+  const blockAt = (x: number, y: number) => {
+    const row = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-block-id]");
+    return row && editorRef.current?.contains(row) ? row : null;
+  };
+
+  const saveNestedLink = async (source: Extract<PageBlock, { type: "page_link" }>, target: typeof source) => {
+    setSavingLink(true);
+    try {
+      await nestPageLink(source, target, pageId, guestName);
+      if (editorRef.current) {
+        setBlocks(contentRef.current.blocks.filter((b) =>
+          b.id !== source.id || b.type !== "page_link" || b.pageId !== source.pageId
+        ));
+        onPagesChanged();
+      }
+    } catch {
+      window.alert("이동을 완료하지 못해 원래 링크를 유지했습니다. 대상 페이지를 확인해 주세요.");
+    } finally {
+      setSavingLink(false);
+    }
+  };
+
+  useEffect(() => {
+    const clear = () => {
+      if (!linkDrag.current) return;
+      linkDrag.current = null;
+      setDraggedId(null);
+      setDragTarget(null);
+      setNestTarget(null);
+    };
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") clear(); };
+    const track = (event: MouseEvent) => {
+      const drag = linkDrag.current;
+      if (!drag) return;
+      const release = event.type === "mouseup";
+      if (release && event.button !== drag.button) return;
+      const { clientX: x, clientY: y } = event;
+      if (!drag.active && Math.hypot(x - drag.x, y - drag.y) < 4) {
+        if (release) clear();
+        return;
+      }
+      drag.active = true;
+      const row = blockAt(x, y);
+      const source = contentRef.current.blocks.find((b) => b.id === drag.id);
+      const target = contentRef.current.blocks.find((b) => b.id === row?.dataset.blockId);
+      if (release) {
+        clear();
+        if (drag.button === 0) {
+          const suppress = (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); };
+          window.addEventListener("click", suppress, { capture: true, once: true });
+          setTimeout(() => window.removeEventListener("click", suppress, true), 0);
+        }
+      } else {
+        setDraggedId(drag.id);
+        dragPointerRef.current = { x, y };
+      }
+      if (!editable || !row || !target || source?.type !== "page_link" || target.id === drag.id) {
+        setDragTarget(null);
+        setNestTarget(null);
+        return;
+      }
+      if (drag.button === 2) {
+        if (target.type !== "page_link" || !canNest(source, target, pageId, pages)) {
+          setNestTarget(null);
+          return;
+        }
+        if (release) void saveNestedLink(source, target);
+        else setNestTarget(target.id);
+      } else {
+        const rect = row.getBoundingClientRect();
+        const position = y < rect.top + rect.height / 2 ? "before" : "after";
+        if (release) moveBlock(source.id, target.id, position, "left");
+        else setDragTarget({ id: target.id, position, align: "left" });
+      }
+    };
+    window.addEventListener("mousemove", track);
+    window.addEventListener("mouseup", track);
+    window.addEventListener("blur", clear);
+    window.addEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("mousemove", track);
+      window.removeEventListener("mouseup", track);
+      window.removeEventListener("blur", clear);
+      window.removeEventListener("keydown", escape);
+    };
+  });
+
   const removeBlock = (id: string) => {
     setBlocks(content.blocks.filter((b) => b.id !== id));
   };
@@ -1581,13 +1672,25 @@ export const Editor = forwardRef<EditorHandle, {
         >
           <div
             data-block-id={block.id}
+            onMouseDown={(event) => {
+              if (!editable || savingLink || block.type !== "page_link" || ![0, 2].includes(event.button)) return;
+              if (!(event.target as HTMLElement).closest(".page-link-block, .block-drag-handle")) return;
+              event.preventDefault();
+              event.stopPropagation();
+              linkDrag.current = { id: block.id, button: event.button, x: event.clientX, y: event.clientY, active: false };
+            }}
+            onContextMenu={(event) => {
+              if (editable && block.type === "page_link") event.preventDefault();
+            }}
+            title={editable && block.type === "page_link" ? "왼쪽 드래그로 순서 변경 · 오른쪽 드래그로 다른 페이지 안에 넣기" : undefined}
             className={[
               "block-wrapper",
               `block-wrapper--${block.type}`,
               block.type === "file" && editable ? "block-wrapper--file-movable" : "",
+              nestTarget === block.id ? "block-wrapper--nest" : "",
               draggedId === block.id ? "block-wrapper--dragging" : "",
               dragTarget?.id === block.id ? `block-wrapper--drop-${dragTarget.position}` : "",
-              dragTarget?.id === block.id ? `block-wrapper--align-${dragTarget.align}` : "",
+              !linkDrag.current && dragTarget?.id === block.id ? `block-wrapper--align-${dragTarget.align}` : "",
               selectedBlockIds.has(block.id) ? "block-wrapper--selected" : "",
             ]
               .filter(Boolean)
@@ -1633,7 +1736,7 @@ export const Editor = forwardRef<EditorHandle, {
             {editable && (
               <span
                 className="block-drag-handle"
-                draggable
+                draggable={block.type !== "page_link"}
                 onDragStart={(e) => {
                   e.dataTransfer.clearData();
                   e.dataTransfer.effectAllowed = "move";
